@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# Environment & Secrets (NEVER commit these)
+.env
+.env.*
+!.env.example
+
+# Digital Certificates & Keys
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+certs/
+
+# Generated SUNAT artifacts (XMLs, ZIPs, CDRs, PDFs)
+storage/
+artifacts/
+*.zip
