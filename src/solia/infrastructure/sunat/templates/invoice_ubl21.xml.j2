@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="ISO-8859-1" standalone="no"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+         xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+         xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
+         xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
+         xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">
+  <ext:UBLExtensions>
+    <ext:UBLExtension>
+      <ext:ExtensionContent>
+        <ds:Signature Id="placeholder" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"/>
+      </ext:ExtensionContent>
+    </ext:UBLExtension>
+  </ext:UBLExtensions>
+  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
+  <cbc:CustomizationID>2.0</cbc:CustomizationID>
+  <cbc:ID>{{ receipt.series }}-{{ receipt.correlative }}</cbc:ID>
+  <cbc:IssueDate>{{ receipt.issue_date.strftime("%Y-%m-%d") }}</cbc:IssueDate>
+  <cbc:IssueTime>{{ receipt.issue_time.strftime("%H:%M:%S") }}</cbc:IssueTime>
+  <cbc:InvoiceTypeCode listID="0101" listAgencyName="PE:SUNAT" listName="Tipo de Documento" listURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo01">{{ receipt.document_type.value }}</cbc:InvoiceTypeCode>
+  <cbc:Note languageLocaleID="1000">{{ amount_in_words }}</cbc:Note>
+  <cbc:DocumentCurrencyCode listID="ISO 4217 Alpha" listName="Currency" listAgencyName="United Nations Economic Commission for Europe">{{ receipt.totals.currency }}</cbc:DocumentCurrencyCode>
+  <cac:Signature>
+    <cbc:ID>SignSUNAT</cbc:ID>
+    <cac:SignatoryParty>
+      <cac:PartyIdentification>
+        <cbc:ID>{{ receipt.company.ruc }}</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PartyName>
+        <cbc:Name>{{ receipt.company.legal_name }}</cbc:Name>
+      </cac:PartyName>
+    </cac:SignatoryParty>
+    <cac:DigitalSignatureAttachment>
+      <cac:ExternalReference>
+        <cbc:URI>#SignSUNAT</cbc:URI>
+      </cac:ExternalReference>
+    </cac:DigitalSignatureAttachment>
+  </cac:Signature>
+  <cac:AccountingSupplierParty>
+    <cac:Party>
+      <cac:PartyIdentification>
+        <cbc:ID schemeID="6" schemeName="Documento de Identidad" schemeAgencyName="PE:SUNAT" schemeURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo06">{{ receipt.company.ruc }}</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PartyName>
+        <cbc:Name>{{ receipt.company.trade_name }}</cbc:Name>
+      </cac:PartyName>
+      <cac:PartyLegalEntity>
+        <cbc:RegistrationName>{{ receipt.company.legal_name }}</cbc:RegistrationName>
+        <cac:RegistrationAddress>
+          <cbc:ID schemeName="Ubigeos" schemeAgencyName="PE:INEI">{{ receipt.company.ubigeo }}</cbc:ID>
+          <cbc:AddressTypeCode listAgencyName="PE:SUNAT" listName="Establecimientos anexos">{{ receipt.company.address_type_code }}</cbc:AddressTypeCode>
+          <cbc:CityName>{{ receipt.company.province }}</cbc:CityName>
+          <cbc:CountrySubentity>{{ receipt.company.department }}</cbc:CountrySubentity>
+          <cbc:District>{{ receipt.company.district }}</cbc:District>
+          <cac:AddressLine>
+            <cbc:Line>{{ receipt.company.address }}</cbc:Line>
+          </cac:AddressLine>
+          <cac:Country>
+            <cbc:IdentificationCode listID="ISO 3166-1" listAgencyName="United Nations Economic Commission for Europe" listName="Country">PE</cbc:IdentificationCode>
+          </cac:Country>
+        </cac:RegistrationAddress>
+      </cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty>
+    <cac:Party>
+      <cac:PartyIdentification>
+        <cbc:ID schemeID="{{ receipt.customer.id_type.value }}" schemeName="Documento de Identidad" schemeAgencyName="PE:SUNAT" schemeURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo06">{{ receipt.customer.id_number }}</cbc:ID>
+      </cac:PartyIdentification>
+      <cac:PartyLegalEntity>
+        <cbc:RegistrationName>{{ receipt.customer.legal_name }}</cbc:RegistrationName>
+      </cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingCustomerParty>
+  {% if receipt.document_type.value == "01" -%}
+  <cac:PaymentTerms>
+    <cbc:ID>FormaPago</cbc:ID>
+    <cbc:PaymentMeansID>Contado</cbc:PaymentMeansID>
+  </cac:PaymentTerms>
+  {% endif -%}
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.total_igv }}</cbc:TaxAmount>
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.op_gravada }}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.total_igv }}</cbc:TaxAmount>
+      <cac:TaxCategory>
+        <cac:TaxScheme>
+          <cbc:ID schemeID="UN/ECE 5153" schemeAgencyID="6">1000</cbc:ID>
+          <cbc:Name>IGV</cbc:Name>
+          <cbc:TaxTypeCode>VAT</cbc:TaxTypeCode>
+        </cac:TaxScheme>
+      </cac:TaxCategory>
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.op_gravada }}</cbc:LineExtensionAmount>
+    <cbc:TaxInclusiveAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.payable_total }}</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="{{ receipt.totals.currency }}">{{ receipt.totals.payable_total }}</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+  {% for item in receipt.totals.items -%}
+  <cac:InvoiceLine>
+    <cbc:ID>{{ loop.index }}</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="{{ item.unit_code }}" unitCodeListID="UN/ECE rec 20" unitCodeListAgencyName="United Nations Economic Commission for Europe">{{ item.quantity }}</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="{{ receipt.totals.currency }}">{{ item.line_extension_amount }}</cbc:LineExtensionAmount>
+    <cac:PricingReference>
+      <cac:AlternativeConditionPrice>
+        <cbc:PriceAmount currencyID="{{ receipt.totals.currency }}">{{ item.unit_price_incl_igv }}</cbc:PriceAmount>
+        <cbc:PriceTypeCode listName="Tipo de Precio" listAgencyName="PE:SUNAT" listURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo16">01</cbc:PriceTypeCode>
+      </cac:AlternativeConditionPrice>
+    </cac:PricingReference>
+    <cac:TaxTotal>
+      <cbc:TaxAmount currencyID="{{ receipt.totals.currency }}">{{ item.igv_amount }}</cbc:TaxAmount>
+      <cac:TaxSubtotal>
+        <cbc:TaxableAmount currencyID="{{ receipt.totals.currency }}">{{ item.line_extension_amount }}</cbc:TaxableAmount>
+        <cbc:TaxAmount currencyID="{{ receipt.totals.currency }}">{{ item.igv_amount }}</cbc:TaxAmount>
+        <cac:TaxCategory>
+          <cbc:Percent>{{ igv_percent }}</cbc:Percent>
+          <cbc:TaxExemptionReasonCode listAgencyName="PE:SUNAT" listName="Afectacion del IGV" listURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo07">10</cbc:TaxExemptionReasonCode>
+          <cac:TaxScheme>
+            <cbc:ID schemeID="UN/ECE 5153" schemeAgencyID="6">1000</cbc:ID>
+            <cbc:Name>IGV</cbc:Name>
+            <cbc:TaxTypeCode>VAT</cbc:TaxTypeCode>
+          </cac:TaxScheme>
+        </cac:TaxCategory>
+      </cac:TaxSubtotal>
+    </cac:TaxTotal>
+    <cac:Item>
+      <cbc:Description>{{ item.description }}</cbc:Description>
+    </cac:Item>
+    <cac:Price>
+      <cbc:PriceAmount currencyID="{{ receipt.totals.currency }}">{{ item.unit_value_excl_igv }}</cbc:PriceAmount>
+    </cac:Price>
+  </cac:InvoiceLine>
+  {% endfor -%}
+</Invoice>

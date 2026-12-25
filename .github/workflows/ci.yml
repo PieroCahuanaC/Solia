@@ -31,4 +31,4 @@ jobs:
         run: mypy src
 
       - name: Run unit tests with domain coverage gate
-        run: pytest --cov=src/solia/domain --cov-fail-under=85 --cov-report=term-missing
+        run: pytest -m "not integration" --cov=src/solia/domain --cov-fail-under=85 --cov-report=term-missing

@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap11="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+    xmlns:tns="http://service.sunat.gob.pe"
+    targetNamespace="http://service.sunat.gob.pe"
+    name="billService">
+
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://service.sunat.gob.pe">
+      <xsd:element name="sendBill" type="tns:sendBill"/>
+      <xsd:element name="sendBillResponse" type="tns:sendBillResponse"/>
+      <xsd:element name="sendSummary" type="tns:sendSummary"/>
+      <xsd:element name="sendSummaryResponse" type="tns:sendSummaryResponse"/>
+      <xsd:element name="getStatus" type="tns:getStatus"/>
+      <xsd:element name="getStatusResponse" type="tns:getStatusResponse"/>
+
+      <xsd:complexType name="sendBill">
+        <xsd:sequence>
+          <xsd:element name="fileName" type="xsd:string" minOccurs="0"/>
+          <xsd:element name="contentFile" type="xsd:base64Binary" minOccurs="0"/>
+          <xsd:element name="partyType" type="xsd:string" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="sendBillResponse">
+        <xsd:sequence>
+          <xsd:element name="applicationResponse" type="xsd:base64Binary" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:complexType name="sendSummary">
+        <xsd:sequence>
+          <xsd:element name="fileName" type="xsd:string" minOccurs="0"/>
+          <xsd:element name="contentFile" type="xsd:base64Binary" minOccurs="0"/>
+          <xsd:element name="partyType" type="xsd:string" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="sendSummaryResponse">
+        <xsd:sequence>
+          <xsd:element name="ticket" type="xsd:string" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+
+      <xsd:complexType name="getStatus">
+        <xsd:sequence>
+          <xsd:element name="ticket" type="xsd:string" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="getStatusResponse">
+        <xsd:sequence>
+          <xsd:element name="status" type="tns:statusResponse" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+      <xsd:complexType name="statusResponse">
+        <xsd:sequence>
+          <xsd:element name="content" type="xsd:base64Binary" minOccurs="0"/>
+          <xsd:element name="statusCode" type="xsd:string" minOccurs="0"/>
+        </xsd:sequence>
+      </xsd:complexType>
+    </xsd:schema>
+  </wsdl:types>
+
+  <wsdl:message name="sendBill">
+    <wsdl:part name="parameters" element="tns:sendBill"/>
+  </wsdl:message>
+  <wsdl:message name="sendBillResponse">
+    <wsdl:part name="parameters" element="tns:sendBillResponse"/>
+  </wsdl:message>
+  <wsdl:message name="sendSummary">
+    <wsdl:part name="parameters" element="tns:sendSummary"/>
+  </wsdl:message>
+  <wsdl:message name="sendSummaryResponse">
+    <wsdl:part name="parameters" element="tns:sendSummaryResponse"/>
+  </wsdl:message>
+  <wsdl:message name="getStatus">
+    <wsdl:part name="parameters" element="tns:getStatus"/>
+  </wsdl:message>
+  <wsdl:message name="getStatusResponse">
+    <wsdl:part name="parameters" element="tns:getStatusResponse"/>
+  </wsdl:message>
+
+  <wsdl:portType name="billService">
+    <wsdl:operation name="sendBill">
+      <wsdl:input message="tns:sendBill"/>
+      <wsdl:output message="tns:sendBillResponse"/>
+    </wsdl:operation>
+    <wsdl:operation name="sendSummary">
+      <wsdl:input message="tns:sendSummary"/>
+      <wsdl:output message="tns:sendSummaryResponse"/>
+    </wsdl:operation>
+    <wsdl:operation name="getStatus">
+      <wsdl:input message="tns:getStatus"/>
+      <wsdl:output message="tns:getStatusResponse"/>
+    </wsdl:operation>
+  </wsdl:portType>
+
+  <wsdl:binding name="BillServicePortBinding" type="tns:billService">
+    <soap11:binding transport="http://schemas.xmlsoap.org/soap/http" style="document"/>
+    <wsdl:operation name="sendBill">
+      <soap11:operation soapAction="urn:sendBill" style="document"/>
+      <wsdl:input><soap11:body use="literal"/></wsdl:input>
+      <wsdl:output><soap11:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="sendSummary">
+      <soap11:operation soapAction="urn:sendSummary" style="document"/>
+      <wsdl:input><soap11:body use="literal"/></wsdl:input>
+      <wsdl:output><soap11:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="getStatus">
+      <soap11:operation soapAction="urn:getStatus" style="document"/>
+      <wsdl:input><soap11:body use="literal"/></wsdl:input>
+      <wsdl:output><soap11:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <wsdl:service name="billService">
+    <wsdl:port name="BillServicePort" binding="tns:BillServicePortBinding">
+      <soap11:address location="https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

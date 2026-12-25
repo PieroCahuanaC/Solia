@@ -246,6 +246,16 @@ class TestDomainValidation:
         with pytest.raises(DomainValidationError, match="float"):
             calculate_receipt_totals([item], igv_rate=bad_rate)
 
+    def test_non_decimal_igv_rate_is_rejected(self) -> None:
+        item = LineItemInput(
+            description="Item",
+            quantity=Decimal("1"),
+            unit_price=Decimal("100.00"),
+        )
+        bad_rate: Any = "0.18"
+        with pytest.raises(DomainValidationError, match="Decimal"):
+            calculate_receipt_totals([item], igv_rate=bad_rate)
+
     def test_negative_igv_rate_is_rejected(self) -> None:
         item = LineItemInput(
             description="Item",
