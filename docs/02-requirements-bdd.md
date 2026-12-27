@@ -11,14 +11,15 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **FR-01** | Multi-RUC | The system shall allow an authenticated administrator to register and manage multiple RUC tenants, each with its own fiscal profile, active series (`F001`, `B001`, `FC01`, `BC01`), encrypted `.pfx` certificate, and secondary SOL credentials. | Must | SO-2 |
 | **FR-02** | Tax Engine | The system shall deterministically calculate tax-exclusive unit value (up to 10 decimal places for UBL 2.1 precision), line extension, line IGV (18%), total taxable base (*Operaciones Gravadas*), total IGV, and payable total (rounded to 2 decimal places via `ROUND_HALF_UP`) in `PEN` using `decimal.Decimal`, defaulting to tax-inclusive input prices (`igv_included = true`) with an optional tax-exclusive mode (`igv_included = false`). | Must | SO-1 |
-| **FR-03** | UBL & Signing | The system shall generate a valid UBL 2.1 XML document for *Factura* (`01`), *Boleta de Venta* (`03`), and *Nota de Crédito* (`07`), sign it using XMLDSig (`RSA-SHA1`, Enveloped, C14N 1.0) with the tenant's certificate, and extract the `DigestValue` hash. | Must | SO-1 |
+| **FR-03** | UBL & Signing | The system shall generate a valid UBL 2.1 XML document for *Factura* (`01`), *Boleta de Venta* (`03`), and *Nota de Crédito* (`07`), sign it using XMLDSig (`RSA-SHA256 / SHA-256`, Enveloped, C14N 1.0 via `signxml 5.x` per `ADR-0004`, subject to a SUNAT Production verification checkpoint) with the tenant's certificate, and extract the `DigestValue` hash. | Must | SO-1 |
 | **FR-04** | SUNAT Gateway | The system shall package the signed XML into a compliant `.zip` file (`{RUC}-{TYPE}-{SERIES}-{CORRELATIVE}.zip`), transmit it synchronously via SOAP `sendBill` to SUNAT (Beta or Production), and parse the returned CDR XML (`ResponseCode`, description, and observations). | Must | SO-1 |
 | **FR-05** | Numbering | The system shall assign sequential correlative numbers per `(tenant_id, document_type, series)` atomically inside a database transaction (`SELECT ... FOR UPDATE`) to prevent duplicate or skipped numbers under concurrent requests. | Must | SO-2 |
 | **FR-06** | State & Recovery | The system shall track every receipt through an explicit state machine (`DRAFT -> SIGNING -> SENDING -> ACCEPTED \| REJECTED \| PENDING_VERIFICATION`) and provide a reconciliation action using SUNAT `getStatusCdr` for receipts stuck in `PENDING_VERIFICATION` due to network timeouts. | Must | SO-2 |
 | **FR-07** | PDF & QR Gate | The system shall generate printable/shareable PDF receipts (80 mm thermal ticket and A4) embedding the official SUNAT QR string (`DigestValue`), strictly unlocking generation and download only when the receipt state is `ACCEPTED`. | Must | SO-2 |
-| **FR-08** | Cancellations | The system shall allow users to void an `ACCEPTED` Factura or Boleta by issuing a linked *Nota de Crédito Electrónica* (`07`, reason code `01` — *Anulación de la operación*) referencing the original document series and correlative. | Must | SO-1, SO-2 |
+| **FR-08** | Cancellations | The system shall allow users to void an `ACCEPTED` Factura or Boleta from the receipt history detail view (preserving a minimalist home UI) by issuing a linked *Nota de Crédito Electrónica* (`07`, reason code `01` — *Anulación de la operación*) referencing the original document series and correlative. | Must | SO-1, SO-2 |
 | **FR-09** | AI Copilot (HITL) | The system shall accept natural language text or voice transcripts, extract a structured draft JSON via an LLM, enrich customer details via external RUC/DNI lookup, run the deterministic tax engine, and return an editable draft requiring explicit human confirmation prior to emission. | Must | SO-3 |
-| **FR-10** | Manual Fallback & History | The system shall provide a mobile-first PWA featuring both the AI chat/voice flow and a fast manual issuance form, plus a filterable receipt history per RUC with status badges and WhatsApp/Web Share PDF export. | Should | SO-3 |
+| **FR-10** | Manual Fallback & History | The system shall provide a mobile-first PWA featuring both the AI chat/voice flow and a fast manual issuance form, plus a filterable receipt history per RUC with status badges and 1-tap `wa.me` WhatsApp/Web Share PDF export without requiring sellers to save the customer as a phone contact. | Should | SO-3 |
+| **FR-11** | Flexible Product Catalog | The system shall maintain an optional per-RUC product catalog storing canonical items with `suggested_price` and optional `min_price` (triggering a non-blocking soft UI warning when selling below minimum), allow per-sale price overrides without creating duplicate catalog entries, and support AI-assisted semantic matching and creation of new items. | Should | SO-2, SO-3 |
 
 ---
 
@@ -170,4 +171,24 @@ Feature: Full Cancellation via Electronic Credit Note
     And submits it to SUNAT sendBill
     When SUNAT returns CDR ResponseCode "0"
     Then the Credit Note transitions to "ACCEPTED" and links to "F001-15"
+```
+
+### UC-07: Boleta DNI Threshold & Anti-Duplicate Price Override
+- **Covers:** FR-02, FR-11
+```gherkin
+Feature: Boleta Customer Identification Threshold and Anti-Duplicate Catalog Pricing
+
+  Scenario: Enforce 700.00 PEN DNI threshold on Boleta de Venta (03)
+    Given an active RUC tenant issuing a Boleta de Venta ("B001")
+    When the payable total is "699.99" PEN with anonymous customer ("-", "CLIENTE VARIOS")
+    Then the domain model accepts the Boleta draft for emission
+    When the payable total is "700.00" PEN with anonymous customer ("-", "CLIENTE VARIOS")
+    Then the domain model rejects the draft with a validation error requiring a valid 8-digit DNI or 11-digit RUC
+
+  Scenario: Negotiated sale price overrides catalog price without duplicating item
+    Given a per-RUC catalog item "Silla ergonomica" with suggested_price "150.00" PEN and min_price "130.00" PEN
+    When a seller drafts a receipt for "Silla ergonomica" at a negotiated unit price of "125.00" PEN
+    Then the UI displays a non-blocking soft warning that the price is below min_price
+    And the receipt calculates totals deterministically using "125.00" PEN
+    And zero duplicate catalog entries are created
 ```

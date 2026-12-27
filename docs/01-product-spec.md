@@ -1,6 +1,6 @@
 # Product Specification — Solia
 
-**Status:** Draft v1.0  
+**Status:** Active — Increment 1 Complete (SUNAT Beta Verified)  
 **Target Domain:** Electronic Invoicing & AI-Assisted Billing (Peru / SUNAT)  
 **Architecture Model:** Multi-RUC Modular Monolith (Hexagonal Architecture)  
 
@@ -10,7 +10,7 @@
 
 Historically, micro and small enterprises (MYPES) in Peru relied on paper-based receipts to record sales and manage their accounting. To modernize tax compliance, Peru's National Tax Administration (**SUNAT**) mandated electronic invoicing and launched **Emprender SUNAT**, a free mobile application designed to simplify receipt issuance.
 
-While early versions reduced manual paperwork, the platform has become a frequent source of operational friction due to recurring bugs, slow navigation, and rigid multi-step forms that are difficult for non-technical business owners to operate during busy sales hours. Because Emprender SUNAT requires entering tax-exclusive unit values, small business owners frequently rely on external "IGV calculator" apps to manually divide final prices by 1.18—a slow workaround that introduces cent-level rounding discrepancies on multi-unit sales (e.g., 10 units at S/ 150.00 rounding to S/ 1,500.02 instead of S/ 1,500.00). In addition, entrepreneurs who manage multiple tax IDs (**multi-RUC**) must constantly log out and switch accounts across businesses. Commercial third-party SaaS platforms (PSEs) offer smoother interfaces, but they charge recurring monthly fees per RUC, creating a persistent cost barrier for small businesses.
+While early versions reduced manual paperwork, the platform has become a frequent source of operational friction due to recurring bugs, slow navigation, and rigid multi-step forms that are difficult for non-technical business owners to operate during busy sales hours. Because Emprender SUNAT requires entering tax-exclusive unit values, small business owners frequently rely on external "IGV calculator" apps to manually divide final prices by 1.18—a slow workaround that introduces cent-level rounding discrepancies on multi-unit sales (e.g., 10 units at S/ 150.00 rounding to S/ 1,500.02 instead of S/ 1,500.00). Furthermore, Emprender SUNAT forces upfront product registration with fixed tax-exclusive prices, causing hundreds of duplicate catalog entries whenever sellers negotiate prices (*regateo*) or encounter 1-cent rounding differences, and sharing PDF receipts forces sellers to manually save each customer's phone number as a temporary WhatsApp contact before sending the file. In addition, entrepreneurs who manage multiple tax IDs (**multi-RUC**) must constantly log out and switch accounts across businesses. Commercial third-party SaaS platforms (PSEs) offer smoother interfaces, but they charge recurring monthly fees per RUC, creating a persistent cost barrier for small businesses.
 
 ---
 
@@ -32,14 +32,15 @@ Design and implement **Solia**, a multi-RUC electronic invoicing platform with d
 ### In Scope
 - **Multi-RUC Tenant Management:** Independent configuration per RUC, including company fiscal profile, document series (e.g., `F001`, `B001`), secondary SOL credentials, and dedicated digital certificates (`.pfx`).
 - **Core Electronic Documents:**
-  - *Factura Electrónica* (Document Type `01` — B2B transactions with RUC).
-  - *Boleta de Venta Electrónica* (Document Type `03` — B2C transactions with DNI or anonymous consumer).
-  - *Nota de Crédito Electrónica* (Document Type `07` — full cancellation/voiding of accepted receipts).
+  - *Factura Electrónica* (Document Type `01` — B2B transactions with an 11-digit RUC).
+  - *Boleta de Venta Electrónica* (Document Type `03` — B2C transactions where customer DNI is optional below `S/ 700.00`, defaulting to anonymous consumer `-`, and mandatory at `S/ 700.00` or above with a valid 8-digit DNI or 11-digit RUC).
+  - *Nota de Crédito Electrónica* (Document Type `07` — full cancellation/voiding of accepted receipts, triggered via a discreet "Void" action inside receipt history rather than cluttering the main screen).
 - **Tax & Currency Rules:** Standard taxable operations (*Operaciones Gravadas*) subject to 18% IGV, denominated in Peruvian Soles (`PEN`), for immediate/cash payments (*al contado*). Solia defaults to tax-inclusive pricing (`igv_included = true`) while offering an optional tax-exclusive (`+ IGV`) toggle, computing internal tax-exclusive unit values with up to 10 decimal places for UBL 2.1 compliance so invoice totals match the exact amount charged.
+- **Flexible Anti-Duplicate Product Catalog:** Optional at the point of sale (never blocks free-text issuance). Stores canonical per-RUC items with `suggested_price` and optional `min_price` (displaying a non-blocking soft warning for new sellers when selling below minimum), decouples the per-sale unit price from the catalog price so price negotiation (*regateo*) never creates duplicate entries, and supports AI-assisted lookup and item creation.
 - **Direct SUNAT Integration (`SEE del Contribuyente`):** Pure-Python UBL 2.1 XML generation, XMLDSig signing, ZIP packaging, SOAP `sendBill` submission, CDR parsing, and `getStatusCdr` reconciliation for network timeouts.
 - **AI-Assisted Drafting (HITL):** Chat and voice input translated via LLM *Structured Outputs* into a validated JSON draft, enriched with external RUC/DNI lookup and calculated deterministically by Python before human review.
-- **Document Output & Delivery:** Generation of printable/shareable PDFs (80 mm thermal ticket and A4 formats) embedding the official SUNAT QR code (`DigestValue`), released only after CDR acceptance.
-- **Mobile-First PWA:** Installable web interface supporting both AI-assisted drafting and a fast manual fallback form, plus receipt history with real-time status tracking.
+- **Document Output & Delivery:** Generation of printable/shareable PDFs (80 mm thermal ticket and A4 formats) embedding the official SUNAT QR code (`DigestValue`), released only after CDR acceptance, with 1-tap WhatsApp sharing (`wa.me` deep link carrying a secure PDF URL) without requiring sellers to save the customer as a phone contact.
+- **Mobile-First PWA (Minimalist UX):** Installable web interface whose home screen exposes only Boleta, Factura, and the AI drafting assistant (keeping Credit Notes tucked inside receipt history), plus a fast manual fallback form and filterable receipt history with real-time status tracking.
 
 ### Out of Scope (Non-Goals for v1.0)
 - **Special Tax Regimes:** *Detracciones*, *percepciones*, *retenciones*, exonerated/unaffected items, free transfers (*transferencias gratuitas*), and item-level or global discounts — deferred to keep v1.0 tax logic focused and verifiable.
@@ -48,6 +49,7 @@ Design and implement **Solia**, a multi-RUC electronic invoicing platform with d
 - **Daily Summaries & Void Communications (`sendSummary`):** Asynchronous batch ticket workflows for legacy boleta summaries are deferred in favor of direct individual issuance and Credit Notes.
 - **Native Mobile Applications:** No separate iOS/Android binaries; cross-device mobile access is delivered via PWA.
 - **PSE / OSE Certification:** Solia operates strictly as software under the taxpayer's own emission scheme (*SEE del Contribuyente*) and does not act as a SUNAT-authorized intermediary.
+- **v1.1 Backlog (Deferred Post-MVP):** Fully automated server-side PDF delivery via **WhatsApp Cloud API (Meta)** and historical sales synchronization from **FacturaTotal (SIRE)** are intentionally deferred to v1.1.
 
 ---
 
