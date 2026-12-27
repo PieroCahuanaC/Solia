@@ -21,6 +21,7 @@ from solia.domain import DomainValidationError, amount_to_spanish_words
         (Decimal("1000.00"), "MIL CON 00/100 SOLES"),
         (Decimal("1500.00"), "MIL QUINIENTOS CON 00/100 SOLES"),
         (Decimal("21000.99"), "VEINTIUN MIL CON 99/100 SOLES"),
+        (Decimal("101000.00"), "CIENTO UN MIL CON 00/100 SOLES"),
         (Decimal("31045.05"), "TREINTA Y UN MIL CUARENTA Y CINCO CON 05/100 SOLES"),
         (Decimal("1000000.00"), "UN MILLON CON 00/100 SOLES"),
         (Decimal("2500123.45"), "DOS MILLONES QUINIENTOS MIL CIENTO VEINTITRES CON 45/100 SOLES"),

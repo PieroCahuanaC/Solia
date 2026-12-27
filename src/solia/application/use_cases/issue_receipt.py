@@ -62,7 +62,7 @@ class IssueReceiptUseCase:
         signing_status = transition_status(receipt.status, ReceiptStatus.SIGNING)
         signing_receipt = replace(receipt, status=signing_status)
 
-        xml_str = self._xml_renderer.render_invoice(signing_receipt)
+        xml_str = self._xml_renderer.render(signing_receipt)
         signed = self._xml_signer.sign(xml_str, pfx_bytes, pfx_password)
 
         sending_status = transition_status(signing_receipt.status, ReceiptStatus.SENDING)

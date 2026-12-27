@@ -1,4 +1,4 @@
-"""Live integration test against SUNAT Beta SEE del Contribuyente SOAP endpoint."""
+"""Live integration tests against SUNAT Beta SEE del Contribuyente SOAP endpoint."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -20,6 +20,7 @@ from solia.domain import (
     Receipt,
     ReceiptStatus,
     calculate_receipt_totals,
+    create_cancellation_credit_note,
 )
 from solia.infrastructure.sunat import (
     JinjaUblXmlRenderer,
@@ -58,13 +59,8 @@ def _generate_in_memory_self_signed_pfx(password: str) -> bytes:
     )
 
 
-@pytest.mark.integration
-def test_issue_factura_against_sunat_beta_returns_response_code_zero() -> None:
-    """Issue a live Factura F001-1 (10 x 150.00 PEN) to SUNAT Beta and verify CDR code 0."""
-    pfx_password = "solia-beta-temp-pass"
-    pfx_bytes = _generate_in_memory_self_signed_pfx(pfx_password)
-
-    company = CompanyProfile(
+def _beta_company() -> CompanyProfile:
+    return CompanyProfile(
         ruc="20000000001",
         legal_name="SOLIA BETA ENTERPRISE S.A.C.",
         trade_name="SOLIA BETA",
@@ -74,11 +70,29 @@ def test_issue_factura_against_sunat_beta_returns_response_code_zero() -> None:
         province="LIMA",
         district="LIMA",
     )
-    customer = Customer(
-        id_type=CustomerIdType.RUC,
-        id_number="20601234567",
-        legal_name="CLIENTE PRUEBA BETA S.A.C.",
+
+
+def _build_use_case() -> IssueReceiptUseCase:
+    return IssueReceiptUseCase(
+        xml_renderer=JinjaUblXmlRenderer(),
+        xml_signer=SignXmlSigner(),
+        sunat_gateway=ZeepSunatGateway(),
     )
+
+
+@pytest.fixture(scope="module")
+def beta_pfx() -> tuple[bytes, str]:
+    """Create one in-memory self-signed PKCS#12 bundle shared across Beta tests."""
+    password = "solia-beta-temp-pass"
+    return _generate_in_memory_self_signed_pfx(password), password
+
+
+@pytest.mark.integration
+def test_issue_factura_against_sunat_beta_returns_response_code_zero(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Issue a live Factura F001-1 (10 x 150.00 PEN) to SUNAT Beta and verify CDR code 0."""
+    pfx_bytes, pfx_password = beta_pfx
     totals = calculate_receipt_totals(
         [
             LineItemInput(
@@ -95,18 +109,16 @@ def test_issue_factura_against_sunat_beta_returns_response_code_zero() -> None:
         correlative=1,
         issue_date=date.today(),
         issue_time=time(12, 0, 0),
-        company=company,
-        customer=customer,
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.RUC,
+            id_number="20601234567",
+            legal_name="CLIENTE PRUEBA BETA S.A.C.",
+        ),
         totals=totals,
     )
 
-    use_case = IssueReceiptUseCase(
-        xml_renderer=JinjaUblXmlRenderer(),
-        xml_signer=SignXmlSigner(),
-        sunat_gateway=ZeepSunatGateway(),
-    )
-
-    result = use_case.execute(
+    result = _build_use_case().execute(
         receipt=draft,
         pfx_bytes=pfx_bytes,
         pfx_password=pfx_password,
@@ -114,11 +126,186 @@ def test_issue_factura_against_sunat_beta_returns_response_code_zero() -> None:
         sol_password="moddatos",
     )
 
-    print(f"\nSUNAT Status: {result.receipt.status.value}")
-    print(f"SUNAT Code: {result.receipt.sunat_code}")
-    print(f"SUNAT Description: {result.receipt.sunat_description}")
-    print(f"SUNAT Notes: {result.receipt.sunat_notes}")
-    print(f"DigestValue: {result.receipt.digest_value}")
+    print(
+        f"\n[Factura F001-1] Status: {result.receipt.status.value} "
+        f"| Code: {result.receipt.sunat_code}"
+    )
+    print(f"[Factura F001-1] Description: {result.receipt.sunat_description}")
+    print(f"[Factura F001-1] DigestValue: {result.receipt.digest_value}")
+
+    assert result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Expected ACCEPTED, got {result.receipt.status.value} "
+        f"(code={result.receipt.sunat_code}, desc={result.receipt.sunat_description})"
+    )
+    assert result.receipt.sunat_code == "0"
+    assert result.receipt.digest_value is not None
+    assert result.cdr_xml_bytes is not None
+
+
+@pytest.mark.integration
+def test_issue_boleta_with_dni_against_sunat_beta_returns_response_code_zero(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Issue a live Boleta B001-1 with DNI (1 x 500.00 PEN) to SUNAT Beta."""
+    pfx_bytes, pfx_password = beta_pfx
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="Escritorio ejecutivo de melamina",
+                quantity=Decimal("1"),
+                unit_price=Decimal("500.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    draft = Receipt(
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        correlative=1,
+        issue_date=date.today(),
+        issue_time=time(12, 5, 0),
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.DNI,
+            id_number="12345678",
+            legal_name="JUAN PEREZ GARCIA",
+        ),
+        totals=totals,
+    )
+
+    result = _build_use_case().execute(
+        receipt=draft,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+
+    print(
+        f"\n[Boleta B001-1] Status: {result.receipt.status.value} "
+        f"| Code: {result.receipt.sunat_code}"
+    )
+    print(f"[Boleta B001-1] Description: {result.receipt.sunat_description}")
+    print(f"[Boleta B001-1] DigestValue: {result.receipt.digest_value}")
+
+    assert result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Expected ACCEPTED, got {result.receipt.status.value} "
+        f"(code={result.receipt.sunat_code}, desc={result.receipt.sunat_description})"
+    )
+    assert result.receipt.sunat_code == "0"
+    assert result.receipt.digest_value is not None
+    assert result.cdr_xml_bytes is not None
+
+
+@pytest.mark.integration
+def test_issue_anonymous_boleta_against_sunat_beta_returns_response_code_zero(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Issue a live anonymous Boleta B001-2 (< 700.00 PEN: 1 x 70.00 PEN) to SUNAT Beta."""
+    pfx_bytes, pfx_password = beta_pfx
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="Mesa de madera",
+                quantity=Decimal("1"),
+                unit_price=Decimal("70.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    draft = Receipt(
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        correlative=2,
+        issue_date=date.today(),
+        issue_time=time(12, 10, 0),
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.NONE,
+            id_number="-",
+            legal_name="CLIENTE VARIOS",
+        ),
+        totals=totals,
+    )
+
+    result = _build_use_case().execute(
+        receipt=draft,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+
+    print(
+        f"\n[Boleta B001-2] Status: {result.receipt.status.value} "
+        f"| Code: {result.receipt.sunat_code}"
+    )
+    print(f"[Boleta B001-2] Description: {result.receipt.sunat_description}")
+    print(f"[Boleta B001-2] DigestValue: {result.receipt.digest_value}")
+
+    assert result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Expected ACCEPTED, got {result.receipt.status.value} "
+        f"(code={result.receipt.sunat_code}, desc={result.receipt.sunat_description})"
+    )
+    assert result.receipt.sunat_code == "0"
+    assert result.receipt.digest_value is not None
+    assert result.cdr_xml_bytes is not None
+
+
+@pytest.mark.integration
+def test_issue_cancellation_credit_note_against_sunat_beta_returns_response_code_zero(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Issue a live Credit Note FC01-1 voiding Factura F001-1 (reason 01) to SUNAT Beta."""
+    pfx_bytes, pfx_password = beta_pfx
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="Silla ergonomica de oficina",
+                quantity=Decimal("10"),
+                unit_price=Decimal("150.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    accepted_factura = Receipt(
+        document_type=DocumentType.FACTURA,
+        series="F001",
+        correlative=1,
+        issue_date=date.today(),
+        issue_time=time(12, 0, 0),
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.RUC,
+            id_number="20601234567",
+            legal_name="CLIENTE PRUEBA BETA S.A.C.",
+        ),
+        totals=totals,
+        status=ReceiptStatus.ACCEPTED,
+        sunat_code="0",
+    )
+    credit_note = create_cancellation_credit_note(
+        original=accepted_factura,
+        series="FC01",
+        correlative=1,
+        issue_date=date.today(),
+        issue_time=time(12, 15, 0),
+    )
+
+    result = _build_use_case().execute(
+        receipt=credit_note,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+
+    print(
+        f"\n[CreditNote FC01-1] Status: {result.receipt.status.value} "
+        f"| Code: {result.receipt.sunat_code}"
+    )
+    print(f"[CreditNote FC01-1] Description: {result.receipt.sunat_description}")
+    print(f"[CreditNote FC01-1] DigestValue: {result.receipt.digest_value}")
 
     assert result.receipt.status == ReceiptStatus.ACCEPTED, (
         f"Expected ACCEPTED, got {result.receipt.status.value} "

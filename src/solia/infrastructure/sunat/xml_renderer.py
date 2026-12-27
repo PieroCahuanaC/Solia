@@ -6,11 +6,17 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from solia.domain.amount_words import amount_to_spanish_words
-from solia.domain.models import Receipt
+from solia.domain.models import DocumentType, Receipt
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 _TWO_DECIMALS = Decimal("0.01")
 _HUNDRED = Decimal("100")
+
+_TEMPLATE_BY_DOCUMENT_TYPE: dict[DocumentType, str] = {
+    DocumentType.FACTURA: "invoice_ubl21.xml.j2",
+    DocumentType.BOLETA: "invoice_ubl21.xml.j2",
+    DocumentType.CREDIT_NOTE: "credit_note_ubl21.xml.j2",
+}
 
 
 class JinjaUblXmlRenderer:
@@ -26,9 +32,10 @@ class JinjaUblXmlRenderer:
             lstrip_blocks=False,
         )
 
-    def render_invoice(self, receipt: Receipt) -> str:
-        """Render a Factura (01) or Boleta (03) into an unsigned UBL 2.1 XML string."""
-        template = self._env.get_template("invoice_ubl21.xml.j2")
+    def render(self, receipt: Receipt) -> str:
+        """Render a Factura (01), Boleta (03), or Credit Note (07) into unsigned UBL 2.1 XML."""
+        template_name = _TEMPLATE_BY_DOCUMENT_TYPE[receipt.document_type]
+        template = self._env.get_template(template_name)
         igv_percent = (receipt.totals.igv_rate * _HUNDRED).quantize(
             _TWO_DECIMALS, rounding=ROUND_HALF_UP
         )
@@ -38,3 +45,7 @@ class JinjaUblXmlRenderer:
             igv_percent=f"{igv_percent:.2f}",
             amount_in_words=amount_in_words,
         )
+
+    def render_invoice(self, receipt: Receipt) -> str:
+        """Backward-compatible alias for rendering an Invoice (01) or Boleta (03)."""
+        return self.render(receipt)

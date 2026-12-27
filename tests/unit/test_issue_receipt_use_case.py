@@ -32,7 +32,7 @@ class FakeXmlRenderer:
     def __init__(self) -> None:
         self.called_with: list[Receipt] = []
 
-    def render_invoice(self, receipt: Receipt) -> str:
+    def render(self, receipt: Receipt) -> str:
         self.called_with.append(receipt)
         return f"<Invoice><ID>{receipt.document_number}</ID></Invoice>"
 
@@ -66,6 +66,17 @@ class FakeSunatGateway:
         sol_password: str,
     ) -> SunatResponse:
         self.last_filename_base = filename_base
+        return self._response
+
+    def get_status_cdr(
+        self,
+        ruc: str,
+        document_type: str,
+        series: str,
+        correlative: int,
+        sol_user: str,
+        sol_password: str,
+    ) -> SunatResponse:
         return self._response
 
 

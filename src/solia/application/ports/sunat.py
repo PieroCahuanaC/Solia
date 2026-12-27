@@ -25,7 +25,7 @@ class SunatSubmissionOutcome(StrEnum):
 
 @dataclass(frozen=True)
 class SunatResponse:
-    """Structured result from a SUNAT sendBill submission."""
+    """Structured result from a SUNAT sendBill or getStatusCdr call."""
 
     outcome: SunatSubmissionOutcome
     code: str | None
@@ -37,8 +37,8 @@ class SunatResponse:
 class XmlRendererPort(Protocol):
     """Port for rendering a domain Receipt into unsigned UBL 2.1 XML."""
 
-    def render_invoice(self, receipt: Receipt) -> str:
-        """Render a Factura (01) or Boleta (03) receipt into UBL 2.1 XML text."""
+    def render(self, receipt: Receipt) -> str:
+        """Render a Factura (01), Boleta (03), or Credit Note (07) into UBL 2.1 XML text."""
         ...
 
 
@@ -51,7 +51,7 @@ class XmlSignerPort(Protocol):
 
 
 class SunatGatewayPort(Protocol):
-    """Port for transmitting signed XML receipts to SUNAT via SOAP sendBill."""
+    """Port for transmitting receipts and reconciling CDR status with SUNAT via SOAP."""
 
     def send_bill(
         self,
@@ -62,4 +62,16 @@ class SunatGatewayPort(Protocol):
         sol_password: str,
     ) -> SunatResponse:
         """Package and transmit a signed XML receipt to SUNAT and parse its CDR response."""
+        ...
+
+    def get_status_cdr(
+        self,
+        ruc: str,
+        document_type: str,
+        series: str,
+        correlative: int,
+        sol_user: str,
+        sol_password: str,
+    ) -> SunatResponse:
+        """Query SUNAT getStatusCdr to recover a CDR for a receipt stuck in timeout."""
         ...
