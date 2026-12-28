@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from fastapi import Request
 from sqlalchemy import Engine
 
+from solia.application.ports.ai import AiDraftingPort
 from solia.application.ports.pdf import PdfGeneratorPort
 from solia.application.ports.persistence import (
     CompanyRepositoryPort,
@@ -13,7 +14,9 @@ from solia.application.ports.persistence import (
 )
 from solia.application.ports.security import SecretCipherPort, ShareTokenPort
 from solia.application.ports.storage import FileStoragePort
+from solia.application.use_cases.ai_drafting import DraftReceiptFromTextUseCase
 from solia.application.use_cases.company_management import CompanyManagementUseCase
+from solia.application.use_cases.identity_lookup import LookupCustomerIdentityUseCase
 from solia.application.use_cases.issue_receipt import IssueReceiptUseCase
 from solia.application.use_cases.persisted_billing import (
     EmitPersistedReceiptUseCase,
@@ -22,7 +25,9 @@ from solia.application.use_cases.persisted_billing import (
 )
 from solia.application.use_cases.product_catalog import ProductCatalogUseCase
 from solia.application.use_cases.reconcile_receipt import ReconcileReceiptUseCase
+from solia.infrastructure.ai import GeminiAiDrafter, GroqAiDrafter
 from solia.infrastructure.config import AppSettings, load_settings
+from solia.infrastructure.identity import DecolectaIdentityLookup
 from solia.infrastructure.pdf import FpdfReceiptRenderer
 from solia.infrastructure.persistence import (
     SqlAlchemyCompanyRepository,
@@ -59,12 +64,27 @@ class AppContainer:
     emit_uc: EmitPersistedReceiptUseCase
     void_uc: VoidPersistedReceiptUseCase
     reconcile_persisted_uc: ReconcilePersistedReceiptUseCase
+    identity_lookup_uc: LookupCustomerIdentityUseCase
+    draft_from_text_uc: DraftReceiptFromTextUseCase | None = None
     engine: Engine | None = None
 
     def close(self) -> None:
         """Dispose underlying SQLAlchemy engine resources on shutdown."""
         if self.engine is not None:
             self.engine.dispose()
+
+
+def _build_optional_ai_drafter(cfg: AppSettings) -> AiDraftingPort | None:
+    """Instantiate Gemini (primary) or Groq (optional) drafter when API key is configured."""
+    if cfg.llm_provider == "groq" and cfg.groq_api_key:
+        return GroqAiDrafter(api_key=cfg.groq_api_key, model=cfg.groq_model)
+    if cfg.llm_provider == "gemini" and cfg.gemini_api_key:
+        return GeminiAiDrafter(api_key=cfg.gemini_api_key, model=cfg.gemini_model)
+    if cfg.gemini_api_key:
+        return GeminiAiDrafter(api_key=cfg.gemini_api_key, model=cfg.gemini_model)
+    if cfg.groq_api_key:
+        return GroqAiDrafter(api_key=cfg.groq_api_key, model=cfg.groq_model)
+    return None
 
 
 def build_production_container(settings: AppSettings | None = None) -> AppContainer:
@@ -126,6 +146,27 @@ def build_production_container(settings: AppSettings | None = None) -> AppContai
         file_storage=file_storage,
         reconcile_receipt_use_case=reconcile_uc,
     )
+
+    identity_port = DecolectaIdentityLookup(
+        token=cfg.identity_api_token,
+        base_url=cfg.identity_api_base_url,
+    )
+    identity_lookup_uc = LookupCustomerIdentityUseCase(
+        receipt_repo=receipt_repo,
+        identity_port=identity_port,
+    )
+    ai_drafter = _build_optional_ai_drafter(cfg)
+    draft_from_text_uc = (
+        DraftReceiptFromTextUseCase(
+            company_repo=company_repo,
+            product_repo=product_repo,
+            ai_drafter=ai_drafter,
+            identity_lookup_uc=identity_lookup_uc,
+        )
+        if ai_drafter is not None
+        else None
+    )
+
     jwt_verifier = SupabaseJwtVerifier(
         supabase_url=cfg.supabase_url,
         jwt_secret=cfg.supabase_jwt_secret,
@@ -146,6 +187,8 @@ def build_production_container(settings: AppSettings | None = None) -> AppContai
         emit_uc=emit_uc,
         void_uc=void_uc,
         reconcile_persisted_uc=reconcile_persisted_uc,
+        identity_lookup_uc=identity_lookup_uc,
+        draft_from_text_uc=draft_from_text_uc,
         engine=engine,
     )
 

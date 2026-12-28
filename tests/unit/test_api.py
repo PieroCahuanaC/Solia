@@ -1,21 +1,25 @@
-"""Comprehensive offline FastAPI TestClient suite covering all Increment 2B endpoints."""
+"""Comprehensive offline FastAPI TestClient suite covering Increment 2B & 3A endpoints."""
 
 import base64
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from urllib.parse import urlparse
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from solia.application.ports.identity import IdentityLookupResult
 from solia.application.ports.sunat import (
     SignedXmlResult,
     SunatResponse,
     SunatSubmissionOutcome,
 )
+from solia.application.use_cases.ai_drafting import DraftReceiptFromTextUseCase
 from solia.application.use_cases.company_management import CompanyManagementUseCase
+from solia.application.use_cases.identity_lookup import LookupCustomerIdentityUseCase
 from solia.application.use_cases.issue_receipt import IssueReceiptUseCase
 from solia.application.use_cases.persisted_billing import (
     EmitPersistedReceiptUseCase,
@@ -24,7 +28,14 @@ from solia.application.use_cases.persisted_billing import (
 )
 from solia.application.use_cases.product_catalog import ProductCatalogUseCase
 from solia.application.use_cases.reconcile_receipt import ReconcileReceiptUseCase
-from solia.domain import Receipt
+from solia.domain import (
+    AiExtractedIntent,
+    CustomerIdType,
+    DocumentType,
+    DraftedLineItem,
+    Product,
+    Receipt,
+)
 from solia.infrastructure.config import AppSettings
 from solia.infrastructure.pdf import FpdfReceiptRenderer
 from solia.infrastructure.persistence import (
@@ -98,10 +109,60 @@ class ProgrammableGateway:
         return self.consult_response
 
 
+class FakeIdentityLookup:
+    def lookup_dni(self, dni: str) -> IdentityLookupResult | None:
+        if dni == "45678912":
+            return IdentityLookupResult(
+                id_type=CustomerIdType.DNI,
+                id_number=dni,
+                legal_name="JUAN PÉREZ GARCÍA",
+                source="external_api",
+            )
+        return None
+
+    def lookup_ruc(self, ruc: str) -> IdentityLookupResult | None:
+        if ruc == "20601234567":
+            return IdentityLookupResult(
+                id_type=CustomerIdType.RUC,
+                id_number=ruc,
+                legal_name="CLIENTE EXTERNO S.A.C.",
+                address="AV. LARCO 456",
+                source="external_api",
+            )
+        return None
+
+
+class FakeAiDrafter:
+    def extract_draft(
+        self,
+        prompt_text: str,
+        catalog: Sequence[Product],
+    ) -> AiExtractedIntent:
+        del prompt_text
+        matched_id = catalog[0].id if catalog else None
+        return AiExtractedIntent(
+            document_type=DocumentType.BOLETA,
+            customer_id_type=CustomerIdType.DNI,
+            customer_id_number="45678912",
+            customer_name=None,
+            items=(
+                DraftedLineItem(
+                    description="Silla ergonómica",
+                    quantity=Decimal("1"),
+                    unit_price=Decimal("125.00"),
+                    igv_included=True,
+                    matched_product_id=matched_id,
+                ),
+            ),
+            whatsapp_phone="987654321",
+        )
+
+
 @dataclass
 class ApiTestContext:
     client: TestClient
     gateway: ProgrammableGateway
+    container: AppContainer
     auth_headers: dict[str, str]
 
 
@@ -124,6 +185,13 @@ def api_ctx() -> Iterator[ApiTestContext]:
 
     issue_uc = IssueReceiptUseCase(FakeRenderer(), FakeSigner(), gateway)
     reconcile_uc = ReconcileReceiptUseCase(gateway)
+    identity_lookup_uc = LookupCustomerIdentityUseCase(receipt_repo, FakeIdentityLookup())
+    draft_from_text_uc = DraftReceiptFromTextUseCase(
+        company_repo=company_repo,
+        product_repo=product_repo,
+        ai_drafter=FakeAiDrafter(),
+        identity_lookup_uc=identity_lookup_uc,
+    )
 
     settings = AppSettings(
         public_base_url="http://testserver",
@@ -150,6 +218,8 @@ def api_ctx() -> Iterator[ApiTestContext]:
         reconcile_persisted_uc=ReconcilePersistedReceiptUseCase(
             company_repo, receipt_repo, cipher, storage, reconcile_uc
         ),
+        identity_lookup_uc=identity_lookup_uc,
+        draft_from_text_uc=draft_from_text_uc,
         engine=engine,
     )
 
@@ -173,6 +243,7 @@ def api_ctx() -> Iterator[ApiTestContext]:
             yield ApiTestContext(
                 client=client,
                 gateway=gateway,
+                container=container,
                 auth_headers={"Authorization": f"Bearer {token}"},
             )
     finally:
@@ -203,7 +274,6 @@ def test_health_and_unauthenticated_protection(api_ctx: ApiTestContext) -> None:
     assert health.status_code == 200
     assert health.json() == {"status": "ok", "service": "solia"}
 
-    # Protected endpoints must reject requests without valid Bearer JWT
     assert api_ctx.client.get("/api/v1/companies").status_code == 401
     assert (
         api_ctx.client.post("/api/v1/companies", json=_register_company_payload()).status_code
@@ -307,19 +377,19 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     assert emit_data["warnings"][0]["offered_price"] == "125.00"
     assert len(client.get(f"/api/v1/companies/{company_id}/products", headers=headers).json()) == 1
 
-    # 5. Download 80mm & A4 PDFs, XML, and CDR
+    # 5. Download default (A4) & explicit 80mm PDFs, XML, and CDR
+    pdf_default = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
+    assert pdf_default.status_code == 200
+    assert pdf_default.headers["content-type"] == "application/pdf"
+    assert "-a4.pdf" in pdf_default.headers["content-disposition"]
+    assert pdf_default.content.startswith(b"%PDF-")
+
     pdf_80 = client.get(
         f"/api/v1/receipts/{receipt_id}/pdf", params={"format": "80mm"}, headers=headers
     )
     assert pdf_80.status_code == 200
-    assert pdf_80.headers["content-type"] == "application/pdf"
+    assert "-80mm.pdf" in pdf_80.headers["content-disposition"]
     assert pdf_80.content.startswith(b"%PDF-")
-
-    pdf_a4 = client.get(
-        f"/api/v1/receipts/{receipt_id}/pdf", params={"format": "a4"}, headers=headers
-    )
-    assert pdf_a4.status_code == 200
-    assert pdf_a4.content.startswith(b"%PDF-")
 
     xml_resp = client.get(f"/api/v1/receipts/{receipt_id}/xml", headers=headers)
     assert xml_resp.status_code == 200
@@ -329,10 +399,10 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     assert cdr_resp.status_code == 200
     assert cdr_resp.content == b"<ApplicationResponse>CDR-OK</ApplicationResponse>"
 
-    # 6. Create temporary signed share link + download public PDF WITHOUT auth
+    # 6. Create temporary signed share link (defaults to A4) + download public PDF WITHOUT auth
     share_resp = client.post(
         f"/api/v1/receipts/{receipt_id}/share-link",
-        json={"format": "80mm", "whatsapp_phone": "987654321"},
+        json={"whatsapp_phone": "987654321"},
         headers=headers,
     )
     assert share_resp.status_code == 200
@@ -340,12 +410,11 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     assert share_data["wa_me_url"].startswith("https://wa.me/51987654321?text=")
 
     public_path = urlparse(share_data["pdf_url"]).path
-    public_pdf = client.get(public_path)  # intentionally unauthenticated
+    public_pdf = client.get(public_path)
     assert public_pdf.status_code == 200
-    assert public_pdf.headers["content-type"] == "application/pdf"
+    assert "-a4.pdf" in public_pdf.headers["content-disposition"]
     assert public_pdf.content.startswith(b"%PDF-")
 
-    # Tampered token must return 401
     assert client.get("/api/v1/public/receipts/tampered.token/pdf").status_code == 401
 
     # 7. Void receipt via Credit Note (07) and verify second void returns 409
@@ -363,7 +432,6 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     assert second_void.status_code == 409
     assert second_void.json()["code"] == "RECEIPT_ALREADY_VOIDED"
 
-    # List receipt history with filter
     filtered = client.get(
         f"/api/v1/companies/{company_id}/receipts",
         params={"document_type": "07", "status": "ACCEPTED"},
@@ -371,6 +439,70 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     )
     assert filtered.status_code == 200
     assert len(filtered.json()) == 1
+
+
+def test_hitl_ai_draft_and_identity_lookup_endpoints(api_ctx: ApiTestContext) -> None:
+    client = api_ctx.client
+    headers = api_ctx.auth_headers
+
+    reg_resp = client.post(
+        "/api/v1/companies",
+        json=_register_company_payload(ruc="20888888888"),
+        headers=headers,
+    )
+    company_id = reg_resp.json()["company"]["id"]
+
+    client.post(
+        f"/api/v1/companies/{company_id}/products",
+        json={
+            "canonical_name": "Silla ergonómica",
+            "suggested_price": "150.00",
+            "min_price": "130.00",
+        },
+        headers=headers,
+    )
+
+    # 1. Identity lookup (external API hit + graceful miss)
+    found_resp = client.get(
+        f"/api/v1/companies/{company_id}/identity/1/45678912",
+        headers=headers,
+    )
+    assert found_resp.status_code == 200
+    assert found_resp.json()["found"] is True
+    assert found_resp.json()["legal_name"] == "JUAN PÉREZ GARCÍA"
+    assert found_resp.json()["source"] == "external_api"
+
+    miss_resp = client.get(
+        f"/api/v1/companies/{company_id}/identity/1/99999999",
+        headers=headers,
+    )
+    assert miss_resp.status_code == 200
+    assert miss_resp.json()["found"] is False
+
+    # 2. HITL AI draft-from-text: computes deterministic Decimal totals, ZERO receipts created
+    draft_resp = client.post(
+        f"/api/v1/companies/{company_id}/draft-from-text",
+        json={"text": "boleta DNI 45678912 por 1 silla a 125 soles"},
+        headers=headers,
+    )
+    assert draft_resp.status_code == 200
+    draft_data = draft_resp.json()
+    assert draft_data["document_type"] == "03"
+    assert draft_data["suggested_series"] == "B001"
+    assert draft_data["customer"]["legal_name"] == "JUAN PÉREZ GARCÍA"
+    assert draft_data["totals"]["payable_total"] == "125.00"
+    assert len(draft_data["price_warnings"]) == 1
+    assert draft_data["ready_to_emit"] is True
+    assert client.get(f"/api/v1/companies/{company_id}/receipts", headers=headers).json() == []
+
+    # 3. Returns 503 cleanly when no LLM provider is configured
+    api_ctx.container.draft_from_text_uc = None
+    unconfigured_resp = client.post(
+        f"/api/v1/companies/{company_id}/draft-from-text",
+        json={"text": "boleta 1 silla a 150"},
+        headers=headers,
+    )
+    assert unconfigured_resp.status_code == 503
 
 
 def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContext) -> None:
@@ -384,7 +516,6 @@ def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContex
     )
     company_id = reg_resp.json()["company"]["id"]
 
-    # Simulate SUNAT SOAP timeout
     api_ctx.gateway.send_response = SunatResponse(
         outcome=SunatSubmissionOutcome.TIMEOUT,
         code=None,
@@ -416,7 +547,6 @@ def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContex
     assert emit_resp.json()["receipt"]["status"] == "PENDING_VERIFICATION"
     assert emit_resp.json()["receipt"]["pdf_available"] is False
 
-    # No-CDR, No-PDF gate strictly blocks PDF & share-link with 409, and CDR returns 404
     blocked_pdf = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
     assert blocked_pdf.status_code == 409
     assert blocked_pdf.json()["code"] == "PDF_GENERATION_NOT_ALLOWED"
@@ -428,7 +558,6 @@ def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContex
     missing_cdr = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)
     assert missing_cdr.status_code == 404
 
-    # Reconcile via getStatusCdr -> transitions to ACCEPTED and unlocks PDF + CDR
     rec_resp = client.post(f"/api/v1/receipts/{receipt_id}/reconcile", headers=headers)
     assert rec_resp.status_code == 200
     assert rec_resp.json()["status"] == "ACCEPTED"

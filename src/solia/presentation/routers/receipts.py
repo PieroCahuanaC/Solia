@@ -152,7 +152,7 @@ def reconcile_receipt(
 @router.get("/receipts/{receipt_id}/pdf")
 def download_receipt_pdf(
     receipt_id: UUID,
-    pdf_format: PdfFormat = Query(default=PdfFormat.TICKET_80MM, alias="format"),
+    pdf_format: PdfFormat = Query(default=PdfFormat.A4, alias="format"),
     _user: AuthenticatedUser = Depends(get_current_user),
     container: AppContainer = Depends(get_container),
 ) -> Response:

@@ -530,3 +530,23 @@ class SqlAlchemyReceiptRepository:
                 ReceiptORM.status == ReceiptStatus.ACCEPTED.value,
             )
             return session.execute(stmt).first() is not None
+
+    def find_latest_customer_name(
+        self,
+        company_id: UUID,
+        id_type: CustomerIdType,
+        id_number: str,
+    ) -> str | None:
+        with self._session_factory() as session:
+            stmt = (
+                select(ReceiptORM.customer_legal_name)
+                .where(
+                    ReceiptORM.company_id == company_id,
+                    ReceiptORM.customer_id_type == id_type.value,
+                    ReceiptORM.customer_id_number == id_number.strip(),
+                )
+                .order_by(ReceiptORM.created_at.desc())
+                .limit(1)
+            )
+            value = session.execute(stmt).scalar_one_or_none()
+            return value.strip() if isinstance(value, str) and value.strip() else None

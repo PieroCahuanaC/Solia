@@ -13,6 +13,11 @@ from solia.application.ports.persistence import (
     SeriesRecord,
 )
 from solia.domain.catalog import PriceWarning, Product
+from solia.domain.drafting import (
+    DraftedCustomer,
+    DraftedLineItem,
+    ReceiptDraftPreview,
+)
 from solia.domain.models import (
     DEFAULT_CANCELLATION_REASON,
     CustomerIdType,
@@ -358,7 +363,7 @@ class EmitReceiptResponse(BaseModel):
 class ShareLinkRequest(BaseModel):
     """Request payload to generate a temporary signed PDF share URL and optional wa.me link."""
 
-    format: PdfFormat = PdfFormat.TICKET_80MM
+    format: PdfFormat = PdfFormat.A4
     whatsapp_phone: str | None = None
 
 
@@ -368,3 +373,139 @@ class ShareLinkResponse(BaseModel):
     pdf_url: str
     expires_at: datetime
     wa_me_url: str | None = None
+
+
+# --- HITL AI Drafting & Identity Lookup ---
+
+
+class DraftFromTextRequest(BaseModel):
+    """Free-text Peruvian Spanish prompt submitted by a seller for HITL receipt drafting."""
+
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+class DraftedCustomerResponse(BaseModel):
+    """Resolved customer block for a draft preview."""
+
+    id_type: CustomerIdType
+    id_number: str
+    legal_name: str
+    lookup_source: str
+
+    @classmethod
+    def from_domain(cls, customer: DraftedCustomer) -> "DraftedCustomerResponse":
+        return cls(
+            id_type=customer.id_type,
+            id_number=customer.id_number,
+            legal_name=customer.legal_name,
+            lookup_source=customer.lookup_source,
+        )
+
+
+class DraftedLineItemResponse(BaseModel):
+    """Extracted line item with catalog match and new-product suggestion metadata."""
+
+    description: str
+    quantity: Decimal
+    unit_price: Decimal
+    igv_included: bool
+    matched_product_id: UUID | None = None
+    suggested_new_product: bool = False
+    suggested_category: str | None = None
+
+    @classmethod
+    def from_domain(cls, item: DraftedLineItem) -> "DraftedLineItemResponse":
+        return cls(
+            description=item.description,
+            quantity=item.quantity,
+            unit_price=item.unit_price,
+            igv_included=item.igv_included,
+            matched_product_id=item.matched_product_id,
+            suggested_new_product=item.suggested_new_product,
+            suggested_category=item.suggested_category,
+        )
+
+
+class DraftTotalsResponse(BaseModel):
+    """Deterministically computed PEN totals for an editable draft preview."""
+
+    currency: str
+    igv_rate: Decimal
+    op_gravada: Decimal
+    total_igv: Decimal
+    payable_total: Decimal
+    items: list[ReceiptItemResponse]
+
+
+class DraftReceiptResponse(BaseModel):
+    """Editable HITL draft preview returned by POST /draft-from-text."""
+
+    document_type: DocumentType
+    suggested_series: str
+    customer: DraftedCustomerResponse
+    items: list[DraftedLineItemResponse]
+    totals: DraftTotalsResponse | None
+    price_warnings: list[PriceWarningResponse]
+    missing_fields: list[str]
+    needs_clarification: bool
+    clarification_question: str | None
+    whatsapp_phone: str | None
+    ready_to_emit: bool
+
+    @classmethod
+    def from_domain(cls, preview: ReceiptDraftPreview) -> "DraftReceiptResponse":
+        totals_resp: DraftTotalsResponse | None = None
+        if preview.totals is not None:
+            calc_items = [
+                ReceiptItemResponse(
+                    description=line.description,
+                    unit_code=line.unit_code,
+                    quantity=line.quantity,
+                    unit_value_excl_igv=line.unit_value_excl_igv,
+                    unit_price_incl_igv=line.unit_price_incl_igv,
+                    line_extension_amount=line.line_extension_amount,
+                    igv_amount=line.igv_amount,
+                    line_total_amount=line.line_total_amount,
+                    product_id=(
+                        preview.items[idx].matched_product_id
+                        if idx < len(preview.items)
+                        else None
+                    ),
+                )
+                for idx, line in enumerate(preview.totals.items)
+            ]
+            totals_resp = DraftTotalsResponse(
+                currency=preview.totals.currency,
+                igv_rate=preview.totals.igv_rate,
+                op_gravada=preview.totals.op_gravada,
+                total_igv=preview.totals.total_igv,
+                payable_total=preview.totals.payable_total,
+                items=calc_items,
+            )
+
+        return cls(
+            document_type=preview.document_type,
+            suggested_series=preview.suggested_series,
+            customer=DraftedCustomerResponse.from_domain(preview.customer),
+            items=[DraftedLineItemResponse.from_domain(i) for i in preview.items],
+            totals=totals_resp,
+            price_warnings=[
+                PriceWarningResponse.from_domain(w) for w in preview.price_warnings
+            ],
+            missing_fields=list(preview.missing_fields),
+            needs_clarification=preview.needs_clarification,
+            clarification_question=preview.clarification_question,
+            whatsapp_phone=preview.whatsapp_phone,
+            ready_to_emit=preview.ready_to_emit,
+        )
+
+
+class IdentityLookupResponse(BaseModel):
+    """Peruvian DNI/RUC lookup result with graceful manual fallback flag."""
+
+    found: bool
+    id_type: CustomerIdType
+    id_number: str
+    legal_name: str | None = None
+    address: str | None = None
+    source: str | None = None

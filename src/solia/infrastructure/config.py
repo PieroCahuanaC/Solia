@@ -12,6 +12,10 @@ DEFAULT_STORAGE_BUCKET = "sunat-artifacts"
 DEFAULT_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://localhost:3000")
 DEFAULT_PUBLIC_BASE_URL = "http://localhost:8000"
 DEFAULT_SHARE_LINK_TTL_SECONDS = 604_800  # 7 days
+DEFAULT_LLM_PROVIDER = "gemini"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+DEFAULT_IDENTITY_API_BASE_URL = "https://api.decolecta.com/v1"
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,13 @@ class AppSettings:
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     public_base_url: str = DEFAULT_PUBLIC_BASE_URL
     share_link_ttl_seconds: int = DEFAULT_SHARE_LINK_TTL_SECONDS
+    llm_provider: str = DEFAULT_LLM_PROVIDER
+    gemini_api_key: str | None = None
+    gemini_model: str = DEFAULT_GEMINI_MODEL
+    groq_api_key: str | None = None
+    groq_model: str = DEFAULT_GROQ_MODEL
+    identity_api_token: str | None = None
+    identity_api_base_url: str = DEFAULT_IDENTITY_API_BASE_URL
 
     @property
     def has_database_config(self) -> bool:
@@ -103,5 +114,19 @@ def load_settings(dotenv_path: Path | str | None = None, *, override: bool = Fal
         share_link_ttl_seconds=_parse_positive_int(
             os.getenv("SHARE_LINK_TTL_SECONDS"),
             DEFAULT_SHARE_LINK_TTL_SECONDS,
+        ),
+        llm_provider=(
+            os.getenv("LLM_PROVIDER", DEFAULT_LLM_PROVIDER).strip().lower() or DEFAULT_LLM_PROVIDER
+        ),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip() or None,
+        gemini_model=(
+            os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
+        ),
+        groq_api_key=os.getenv("GROQ_API_KEY", "").strip() or None,
+        groq_model=os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL,
+        identity_api_token=os.getenv("IDENTITY_API_TOKEN", "").strip() or None,
+        identity_api_base_url=(
+            os.getenv("IDENTITY_API_BASE_URL", DEFAULT_IDENTITY_API_BASE_URL).strip().rstrip("/")
+            or DEFAULT_IDENTITY_API_BASE_URL
         ),
     )

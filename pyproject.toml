@@ -24,6 +24,7 @@ dependencies = [
     "fpdf2>=2.8.0",
     "qrcode[pil]>=8.0",
     "pyjwt[crypto]>=2.9.0",
+    "google-genai>=1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -65,7 +66,7 @@ packages = ["solia"]
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
-module = ["zeep.*", "signxml.*", "lxml.*", "qrcode.*", "fpdf.*", "PIL.*"]
+module = ["zeep.*", "signxml.*", "lxml.*", "qrcode.*", "fpdf.*", "PIL.*", "google.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -2,6 +2,13 @@
 
 from solia.domain.amount_words import amount_to_spanish_words
 from solia.domain.catalog import PriceWarning, Product, evaluate_sale_price
+from solia.domain.drafting import (
+    AiExtractedIntent,
+    DraftedCustomer,
+    DraftedLineItem,
+    ReceiptDraftPreview,
+    build_draft_preview,
+)
 from solia.domain.exceptions import (
     DomainError,
     DomainValidationError,
@@ -41,6 +48,7 @@ __all__ = [
     "BOLETA_DNI_THRESHOLD",
     "DEFAULT_CANCELLATION_REASON",
     "DEFAULT_IGV_RATE",
+    "AiExtractedIntent",
     "CalculatedLineItem",
     "CompanyProfile",
     "CreditNoteReasonCode",
@@ -49,6 +57,8 @@ __all__ = [
     "DocumentType",
     "DomainError",
     "DomainValidationError",
+    "DraftedCustomer",
+    "DraftedLineItem",
     "DuplicateResourceError",
     "InvalidShareTokenError",
     "InvalidStateTransitionError",
@@ -58,10 +68,12 @@ __all__ = [
     "Product",
     "Receipt",
     "ReceiptAlreadyVoidedError",
+    "ReceiptDraftPreview",
     "ReceiptStatus",
     "ReceiptTotals",
     "ResourceNotFoundError",
     "amount_to_spanish_words",
+    "build_draft_preview",
     "build_sunat_qr_payload",
     "calculate_receipt_totals",
     "can_generate_pdf",

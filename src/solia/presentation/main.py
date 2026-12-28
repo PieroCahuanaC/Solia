@@ -10,6 +10,7 @@ from solia.infrastructure.config import AppSettings, load_settings
 from solia.presentation.dependencies import AppContainer
 from solia.presentation.error_handlers import register_exception_handlers
 from solia.presentation.routers import (
+    assistant_router,
     companies_router,
     health_router,
     products_router,
@@ -67,6 +68,7 @@ def create_app(
     application.include_router(companies_router)
     application.include_router(products_router)
     application.include_router(receipts_router)
+    application.include_router(assistant_router)
     application.include_router(public_router)
 
     return application

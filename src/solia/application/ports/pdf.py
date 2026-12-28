@@ -9,13 +9,13 @@ from solia.domain.models import Receipt
 class PdfFormat(StrEnum):
     """Supported printable and mobile-shareable PDF layouts."""
 
-    TICKET_80MM = "80mm"
     A4 = "a4"
+    TICKET_80MM = "80mm"
 
 
 class PdfGeneratorPort(Protocol):
     """Port for rendering ACCEPTED electronic receipts into PDF documents."""
 
-    def generate(self, receipt: Receipt, pdf_format: PdfFormat = PdfFormat.TICKET_80MM) -> bytes:
+    def generate(self, receipt: Receipt, pdf_format: PdfFormat = PdfFormat.A4) -> bytes:
         """Render a PDF for an ACCEPTED receipt (enforcing No-CDR, No-PDF)."""
         ...

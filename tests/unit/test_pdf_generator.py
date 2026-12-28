@@ -1,5 +1,7 @@
-"""Unit tests for pure-Python FpdfReceiptRenderer (80mm ticket & A4 layouts)."""
+"""Unit tests for pure-Python FpdfReceiptRenderer (Emprender SUNAT A4 default & 80mm)."""
 
+import re
+import zlib
 from datetime import date, time
 from decimal import Decimal
 
@@ -19,13 +21,27 @@ from solia.domain import (
     create_cancellation_credit_note,
 )
 from solia.infrastructure.pdf import FpdfReceiptRenderer
+from solia.infrastructure.pdf.fpdf_renderer import _normalize_pdf_text
+
+
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    """Decompress FlateDecode PDF streams to inspect rendered text directly."""
+    chunks: list[str] = []
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_bytes, re.DOTALL):
+        raw = match.group(1)
+        try:
+            decoded = zlib.decompress(raw).decode("latin-1", errors="ignore")
+            chunks.append(decoded)
+        except zlib.error:
+            continue
+    return "\n".join(chunks)
 
 
 def _company() -> CompanyProfile:
     return CompanyProfile(
         ruc="20000000001",
         legal_name="MUEBLERÍA SOLÍA PERÚ S.A.C.",
-        trade_name="SOLÍA MUEBLES",
+        trade_name="MUEBLERÍA PIERO — HYCA SAC",
         ubigeo="150101",
         address="AV. JOSÉ LARCO 456",
         department="LIMA",
@@ -38,7 +54,7 @@ def _accepted_factura() -> Receipt:
     totals = calculate_receipt_totals(
         [
             LineItemInput(
-                description="SILLA ERGONÓMICA EJECUTIVA",
+                description="ESCRITORIO DE MELAMINA — EDICIÓN EJECUTIVA",
                 quantity=Decimal("10"),
                 unit_price=Decimal("150.00"),
                 igv_included=True,
@@ -67,31 +83,30 @@ def _accepted_boleta_with_accents() -> Receipt:
     totals = calculate_receipt_totals(
         [
             LineItemInput(
-                description="CÓMODA DE MELAMINA — EDICIÓN ESPECIAL ÑANDÚ",
+                description="CÓMODA DE MELAMINA 1.20M CON ESPEJO",
                 quantity=Decimal("1"),
-                unit_price=Decimal("350.00"),
+                unit_price=Decimal("360.00"),
                 igv_included=True,
             ),
             LineItemInput(
-                description="ARMADO A DOMICILIO",
-                quantity=Decimal("1"),
-                unit_price=Decimal("40.00"),
+                description="SILLA DE METAL",
+                quantity=Decimal("2"),
+                unit_price=Decimal("55.00"),
                 igv_included=True,
-                unit_code="ZZ",
             ),
         ]
     )
     return Receipt(
         document_type=DocumentType.BOLETA,
         series="B001",
-        correlative=12,
+        correlative=1,
         issue_date=date(2026, 12, 27),
         issue_time=time(11, 20, 0),
         company=_company(),
         customer=Customer(
             id_type=CustomerIdType.DNI,
-            id_number="12345678",
-            legal_name="MARÍA JOSÉ PEÑA",
+            id_number="45678912",
+            legal_name="JUAN PÉREZ GARCÍA",
         ),
         totals=totals,
         status=ReceiptStatus.ACCEPTED,
@@ -128,7 +143,34 @@ def _accepted_credit_note() -> Receipt:
     )
 
 
-@pytest.mark.parametrize("pdf_format", [PdfFormat.TICKET_80MM, PdfFormat.A4])
+def test_normalize_pdf_text_replaces_unicode_punctuation_and_preserves_spanish_accents() -> None:
+    raw = "MUEBLERÍA PIERO \u2014 \u201cCÓMODA\u201d \u2018ÑANDÚ\u2019\u2026"
+    normalized = _normalize_pdf_text(raw)
+
+    assert "?" not in normalized
+    assert normalized == "MUEBLERÍA PIERO - \"CÓMODA\" 'ÑANDÚ'..."
+
+
+def test_default_format_is_emprender_sunat_a4_with_zero_question_marks() -> None:
+    renderer = FpdfReceiptRenderer()
+    factura = _accepted_factura()
+
+    default_bytes = renderer.generate(factura)
+    text = _extract_pdf_text(default_bytes)
+
+    assert default_bytes.startswith(b"%PDF-")
+    assert "27/12/2026" in text
+    assert "Valor Unitario" in text
+    assert "Op. Gravada" in text
+    assert "1,500.00" in text
+    assert "1,271.19" in text
+    assert "SON: MIL QUINIENTOS CON 00/100 SOLES" in text
+    assert "MUEBLER" in text
+    assert "PIERO - HYCA SAC" in text
+    assert "PIERO ? HYCA SAC" not in text
+
+
+@pytest.mark.parametrize("pdf_format", [PdfFormat.A4, PdfFormat.TICKET_80MM])
 @pytest.mark.parametrize(
     "receipt_factory",
     [_accepted_factura, _accepted_boleta_with_accents, _accepted_credit_note],
@@ -166,4 +208,4 @@ def test_fpdf_renderer_blocks_non_accepted_receipt() -> None:
     )
 
     with pytest.raises(PdfGenerationNotAllowedError):
-        renderer.generate(draft, pdf_format=PdfFormat.TICKET_80MM)
+        renderer.generate(draft)

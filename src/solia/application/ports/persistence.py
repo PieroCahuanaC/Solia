@@ -6,7 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from solia.domain.catalog import Product
-from solia.domain.models import CompanyProfile, DocumentType, Receipt
+from solia.domain.models import CompanyProfile, CustomerIdType, DocumentType, Receipt
 from solia.domain.state_machine import ReceiptStatus
 
 
@@ -140,4 +140,13 @@ class ReceiptRepositoryPort(Protocol):
 
     def has_accepted_credit_note(self, original_receipt_id: UUID) -> bool:
         """Return True if an ACCEPTED Credit Note (07) already voids ``original_receipt_id``."""
+        ...
+
+    def find_latest_customer_name(
+        self,
+        company_id: UUID,
+        id_type: CustomerIdType,
+        id_number: str,
+    ) -> str | None:
+        """Return the most recently persisted legal name for a customer ID within a tenant."""
         ...
