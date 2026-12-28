@@ -39,7 +39,7 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | :--- | :--- | :--- |
 | **Increment 1** | Pure-Python SUNAT Core Engine (`Factura 01`, `Boleta 03`, `Credit Note 07`, `getStatusCdr`, 107 offline unit tests, 100% domain coverage, 4/4 live SUNAT Beta `ResponseCode: 0`) | **Completed** |
 | **Increment 2** | Multi-RUC Supabase PostgreSQL Persistence (SQLAlchemy 2.0 + Alembic + RLS Lockdown), Atomic Correlatives (`SELECT ... FOR UPDATE`), Fernet Secret Encryption, Private Supabase Storage, Flexible Product Catalog, Pure-Python 80mm/A4 PDF + SUNAT QR Renderer, Signed Share Links & FastAPI REST API (Supabase Auth JWT) | **Completed** |
-| **Increment 3** | Mobile-First PWA + HITL AI Copilot (Chat/Voice) & 1-Tap `wa.me` WhatsApp PDF Sharing | **Planned** |
+| **Increment 3** | HITL AI Drafting Engine (Gemini primary + Groq optional), Local-Cache-First DNI/RUC Lookup (Decolecta), Emprender SUNAT A4 Default PDF, and Minimalist Mobile-First PWA (`frontend/` — React + TypeScript + Tailwind + Web Speech API + 1-Tap WhatsApp Sharing) | **Completed** |
 | **Increment 4** | Load & Security QA (`k6`, OWASP), MkDocs Site & Production Cutover | **Planned** |
 
 ---
@@ -58,6 +58,7 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | [docs/adr/0004-sunat-xmldsig-sha256-and-local-wsdl.md](docs/adr/0004-sunat-xmldsig-sha256-and-local-wsdl.md) | ADR-0004: XMLDSig `RSA-SHA256` with `signxml 5.x` and bundled local SUNAT WSDLs |
 | [docs/adr/0005-supabase-persistence-and-secret-encryption.md](docs/adr/0005-supabase-persistence-and-secret-encryption.md) | ADR-0005: Supabase PostgreSQL persistence, Fernet encryption at rest & private Storage adapter |
 | [docs/adr/0006-fastapi-supabase-jwt-rls-and-fpdf2.md](docs/adr/0006-fastapi-supabase-jwt-rls-and-fpdf2.md) | ADR-0006: FastAPI + Supabase JWT/RLS lockdown, HMAC signed share links & pure-Python `fpdf2` |
+| [docs/adr/0007-hitl-ai-drafting-and-identity-lookup.md](docs/adr/0007-hitl-ai-drafting-and-identity-lookup.md) | ADR-0007: HITL AI drafting (Gemini/Groq), local-cache-first DNI/RUC lookup & Emprender SUNAT A4 default PDF |
 
 ---
 
@@ -82,9 +83,16 @@ pytest -m "not integration" --cov=src/solia/domain --cov-fail-under=85 --cov-rep
 # 5. Run live SUNAT Beta + Supabase integration tests (Factura 01, Boleta 03, Credit Note 07)
 pytest -m integration -s
 
-# 6. Apply database migrations and start the local FastAPI server (Swagger UI at http://localhost:8000/docs)
+# 6. Apply database migrations, seed the SUNAT Beta test company + catalog, and start FastAPI
 alembic upgrade head
+python scripts/seed_beta_company.py
 uvicorn solia.presentation.main:app --reload
+
+# 7. Start the Mobile-First PWA (in a second terminal, copy frontend/.env.example -> frontend/.env)
+cd frontend
+npm install
+npm run dev
+# Open http://127.0.0.1:5173 (Swagger API docs at http://127.0.0.1:8000/docs)
 ```
 
 > **Zero Secrets on Disk:** The live SUNAT Beta integration suite generates a temporary self-signed RSA-2048 `.pfx` certificate purely in memory via `cryptography` and uses SUNAT's public Beta sandbox credentials (`20000000001` / `MODDATOS`), leaving zero `.pfx`, `.xml`, or `.zip` files on disk.

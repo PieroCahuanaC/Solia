@@ -9,11 +9,15 @@ from dotenv import load_dotenv
 DEFAULT_SUNAT_ENV = "beta"
 DEFAULT_SUNAT_BETA_WSDL = "https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService?wsdl"
 DEFAULT_STORAGE_BUCKET = "sunat-artifacts"
-DEFAULT_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://localhost:3000")
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:3000",
+)
 DEFAULT_PUBLIC_BASE_URL = "http://localhost:8000"
 DEFAULT_SHARE_LINK_TTL_SECONDS = 604_800  # 7 days
 DEFAULT_LLM_PROVIDER = "gemini"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 DEFAULT_IDENTITY_API_BASE_URL = "https://api.decolecta.com/v1"
 

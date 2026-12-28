@@ -22,12 +22,12 @@ class GeminiAiDrafter:
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         client: Any | None = None,
     ) -> None:
         if not api_key.strip() and client is None:
             raise ValueError("GEMINI_API_KEY must be non-empty.")
-        self._model = model.strip() or "gemini-2.5-flash"
+        self._model = model.strip() or "gemini-3.5-flash-lite"
         self._client: Any = client if client is not None else genai.Client(api_key=api_key.strip())
 
     def extract_draft(
