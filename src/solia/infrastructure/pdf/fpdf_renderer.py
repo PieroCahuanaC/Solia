@@ -207,10 +207,16 @@ class FpdfReceiptRenderer:
         colon_w = 3.0
         value_w = usable_w - label_w - colon_w - 4.0
 
+        customer_doc_display = (
+            "-"
+            if receipt.customer.id_type == CustomerIdType.NONE
+            or not receipt.customer.id_number.strip()
+            else receipt.customer.id_number.strip()
+        )
         metadata_rows: list[tuple[str, str]] = [
             ("Fecha de Emisión", f"{receipt.issue_date:%d/%m/%Y}"),
             ("Señor(es)", receipt.customer.legal_name),
-            (id_label, receipt.customer.id_number),
+            (id_label, customer_doc_display),
             ("Tipo de Moneda", "SOLES"),
         ]
         if receipt.document_type == DocumentType.FACTURA:
@@ -504,10 +510,16 @@ class FpdfReceiptRenderer:
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )
+        customer_doc_display = (
+            "-"
+            if receipt.customer.id_type == CustomerIdType.NONE
+            or not receipt.customer.id_number.strip()
+            else receipt.customer.id_number.strip()
+        )
         pdf.cell(
             usable_w,
             3.8,
-            _normalize_pdf_text(f"{id_label}: {receipt.customer.id_number}   Moneda: SOLES"),
+            _normalize_pdf_text(f"{id_label}: {customer_doc_display}   Moneda: SOLES"),
             new_x=XPos.LMARGIN,
             new_y=YPos.NEXT,
         )

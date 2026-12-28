@@ -22,9 +22,9 @@ def download_public_shared_pdf(
 
     ensure_pdf_generation_allowed(record.receipt.status)
     pdf_bytes = container.pdf_generator.generate(record.receipt, pdf_format=pdf_format)
-    filename = f"{record.receipt.sunat_filename}-{pdf_format.value}.pdf"
+    filename = record.receipt.pdf_filename
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

@@ -209,3 +209,42 @@ def test_fpdf_renderer_blocks_non_accepted_receipt() -> None:
 
     with pytest.raises(PdfGenerationNotAllowedError):
         renderer.generate(draft)
+
+
+@pytest.mark.parametrize("pdf_format", [PdfFormat.A4, PdfFormat.TICKET_80MM])
+def test_anonymous_boleta_renders_dash_for_customer_document(pdf_format: PdfFormat) -> None:
+    renderer = FpdfReceiptRenderer()
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="SILLA DE METAL",
+                quantity=Decimal("1"),
+                unit_price=Decimal("55.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    anonymous_boleta = Receipt(
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        correlative=2,
+        issue_date=date(2026, 12, 27),
+        issue_time=time(15, 45, 0),
+        company=_company(),
+        customer=Customer(
+            id_type=CustomerIdType.NONE,
+            id_number="-",
+            legal_name="CLIENTE VARIOS",
+        ),
+        totals=totals,
+        status=ReceiptStatus.ACCEPTED,
+        digest_value="ANON-DIGEST-VALUE==",
+    )
+
+    pdf_bytes = renderer.generate(anonymous_boleta, pdf_format=pdf_format)
+    text = _extract_pdf_text(pdf_bytes)
+
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert "CLIENTE VARIOS" in text
+    assert "Doc. Identidad" in text
+    assert "(-)" in text or "Doc. Identidad: -" in text or ": -" in text

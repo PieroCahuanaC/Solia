@@ -17,6 +17,7 @@ from solia.application.ports.storage import FileStoragePort
 from solia.application.use_cases.issue_receipt import IssueReceiptUseCase
 from solia.application.use_cases.reconcile_receipt import ReconcileReceiptUseCase
 from solia.domain.catalog import PriceWarning, evaluate_sale_price
+from solia.domain.clock import peru_now
 from solia.domain.exceptions import (
     DomainValidationError,
     ReceiptAlreadyVoidedError,
@@ -135,9 +136,9 @@ class EmitPersistedReceiptUseCase:
 
         totals = calculate_receipt_totals(domain_inputs)
 
-        now_utc = datetime.now(UTC)
-        effective_date = issue_date or now_utc.date()
-        effective_time = issue_time or now_utc.time().replace(microsecond=0)
+        now_pe = peru_now()
+        effective_date = issue_date or now_pe.date()
+        effective_time = issue_time or now_pe.time().replace(microsecond=0)
 
         # Validate domain invariants (series prefix, Factura RUC, Boleta >= 700 DNI)
         # before allocating a sequential correlative so invalid drafts never burn numbers.
@@ -249,9 +250,9 @@ class VoidPersistedReceiptUseCase:
         cn_series = series or (
             "FC01" if original_record.receipt.document_type == DocumentType.FACTURA else "BC01"
         )
-        now_utc = datetime.now(UTC)
-        effective_date = issue_date or now_utc.date()
-        effective_time = issue_time or now_utc.time().replace(microsecond=0)
+        now_pe = peru_now()
+        effective_date = issue_date or now_pe.date()
+        effective_time = issue_time or now_pe.time().replace(microsecond=0)
 
         # Validate cancellation invariants before allocating a correlative.
         probe_cn = create_cancellation_credit_note(

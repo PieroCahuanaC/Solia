@@ -1,7 +1,11 @@
 import { Check, Copy, Download, Send } from "lucide-react";
 import { useState } from "react";
 
-import { type SoliaApiClient, triggerBlobDownload } from "../lib/api";
+import {
+  buildFallbackPdfFilename,
+  type SoliaApiClient,
+  triggerBlobDownload,
+} from "../lib/api";
 import type { Receipt } from "../types/api";
 
 interface ShareActionsProps {
@@ -25,8 +29,8 @@ export function ShareActions({ api, receipt, initialPhone = "" }: ShareActionsPr
     setError(null);
     setBusyAction("pdf");
     try {
-      const blob = await api.downloadReceiptPdf(receipt.id);
-      triggerBlobDownload(blob, `${receipt.sunat_filename}.pdf`, true);
+      const { blob, filename } = await api.downloadReceiptPdf(receipt.id);
+      triggerBlobDownload(blob, filename ?? buildFallbackPdfFilename(receipt), false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo descargar el PDF.");
     } finally {

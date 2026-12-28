@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { EmitView } from "../components/EmitView";
-import type { SoliaApiClient } from "../lib/api";
+import {
+  buildFallbackPdfFilename,
+  extractFilenameFromDisposition,
+  type SoliaApiClient,
+} from "../lib/api";
 import type { Company, DocumentSeries, Product, Receipt } from "../types/api";
 
 const mockCompany: Company = {
@@ -139,7 +143,10 @@ function makeFakeApi(): SoliaApiClient {
     getReceipt: vi.fn(),
     voidReceipt: vi.fn(),
     reconcileReceipt: vi.fn(),
-    downloadReceiptPdf: vi.fn(),
+    downloadReceiptPdf: vi.fn().mockResolvedValue({
+      blob: new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+      filename: "Boleta-20000000001-B001-1.pdf",
+    }),
     downloadReceiptXml: vi.fn(),
     createShareLink: vi.fn().mockResolvedValue({
       pdf_url: "http://127.0.0.1:8000/api/v1/public/receipts/tok/pdf",
@@ -169,8 +176,11 @@ describe("EmitView HITL flow", () => {
     await user.type(textarea, "Boleta DNI 45678912 por 2 sillas a 45 soles");
     await user.click(screen.getByRole("button", { name: "Armar borrador" }));
 
-    // HITL editable card populates with non-blocking Bajo mínimo badge (45.00 < 48.00)
+    // HITL editable card populates with minimalist micro-labels and non-blocking Bajo mínimo badge
     expect(await screen.findByText("Bajo mínimo")).toBeInTheDocument();
+    expect(screen.getByText("Nombre / Razón social")).toBeInTheDocument();
+    expect(screen.getByText("Cant.")).toBeInTheDocument();
+    expect(screen.getByText("Precio unit. (S/)")).toBeInTheDocument();
     expect(screen.getByDisplayValue("JUAN PÉREZ GARCÍA")).toBeInTheDocument();
     expect(screen.getByDisplayValue("SILLA DE METAL")).toBeInTheDocument();
 
@@ -184,8 +194,36 @@ describe("EmitView HITL flow", () => {
 
     // Issued success screen exposes A4 PDF download and 1-tap WhatsApp share
     expect(await screen.findByText("B001-1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Descargar PDF/i })).toBeInTheDocument();
+    const downloadBtn = screen.getByRole("button", { name: /Descargar PDF/i });
+    expect(downloadBtn).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Enviar por WhatsApp/i })).toBeInTheDocument();
+
+    // Clicking Descargar PDF uses <a download="Boleta-20000000001-B001-1.pdf">
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn().mockReturnValue("blob:http://localhost/test-pdf");
+    URL.revokeObjectURL = vi.fn();
+    const anchor = document.createElement("a");
+    const clickSpy = vi.spyOn(anchor, "click").mockImplementation(() => {});
+    const originalCreateElement = document.createElement.bind(document);
+    const createElementSpy = vi
+      .spyOn(document, "createElement")
+      .mockImplementation((tagName: string) =>
+        tagName.toLowerCase() === "a" ? anchor : originalCreateElement(tagName)
+      );
+
+    try {
+      await user.click(downloadBtn);
+      await waitFor(() => {
+        expect(api.downloadReceiptPdf).toHaveBeenCalledWith("rec-1");
+      });
+      expect(anchor.download).toBe("Boleta-20000000001-B001-1.pdf");
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      createElementSpy.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 
   it("enforces mandatory DNI rule for Boleta >= S/ 700.00 before calling emitReceipt", async () => {
@@ -216,5 +254,37 @@ describe("EmitView HITL flow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Boleta desde S\/ 700\.00 requiere DNI o RUC y nombre\./i
     );
+  });
+});
+
+describe("PDF filename helpers", () => {
+  it("extracts readable filenames from Content-Disposition headers and builds clean fallbacks", () => {
+    expect(
+      extractFilenameFromDisposition('attachment; filename="Boleta-20000000001-B001-1.pdf"')
+    ).toBe("Boleta-20000000001-B001-1.pdf");
+    expect(
+      extractFilenameFromDisposition("attachment; filename=Factura-20000000001-F001-5.pdf")
+    ).toBe("Factura-20000000001-F001-5.pdf");
+    expect(extractFilenameFromDisposition(null)).toBeNull();
+
+    expect(buildFallbackPdfFilename(mockAcceptedReceipt)).toBe("Boleta-20000000001-B001-1.pdf");
+    expect(
+      buildFallbackPdfFilename({
+        ...mockAcceptedReceipt,
+        document_type: "01",
+        series: "F001",
+        correlative: 7,
+        sunat_filename: "20000000001-01-F001-7",
+      })
+    ).toBe("Factura-20000000001-F001-7.pdf");
+    expect(
+      buildFallbackPdfFilename({
+        ...mockAcceptedReceipt,
+        document_type: "07",
+        series: "BC01",
+        correlative: 2,
+        sunat_filename: "20000000001-07-BC01-2",
+      })
+    ).toBe("NotaCredito-20000000001-BC01-2.pdf");
   });
 });

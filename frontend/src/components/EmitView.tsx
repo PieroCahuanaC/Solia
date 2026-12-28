@@ -653,20 +653,28 @@ export function EmitView({
               </button>
             </div>
 
-            <input
-              type="text"
-              aria-label="Razón social o nombre"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              placeholder={
-                docType === "01"
-                  ? "Razón social"
-                  : requiresCustomerId
-                    ? "Nombre completo"
-                    : "CLIENTE VARIOS"
-              }
-              className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm outline-none focus:border-[#111111] focus:bg-white"
-            />
+            <div>
+              <label
+                htmlFor="customer-name"
+                className="mb-1 block text-[11px] font-medium text-neutral-500"
+              >
+                Nombre / Razón social
+              </label>
+              <input
+                id="customer-name"
+                type="text"
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder={
+                  docType === "01"
+                    ? "Razón social"
+                    : requiresCustomerId
+                      ? "Nombre completo"
+                      : "CLIENTE VARIOS"
+                }
+                className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm outline-none focus:border-[#111111] focus:bg-white"
+              />
+            </div>
 
             {lookupHint && <p className="text-xs text-[#7A4B00]">{lookupHint}</p>}
             {docType === "03" &&
@@ -728,9 +736,16 @@ export function EmitView({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-end gap-2">
                     <div className="w-20">
+                      <label
+                        htmlFor={`item-qty-${line.key}`}
+                        className="mb-1 block text-[11px] font-medium text-neutral-500"
+                      >
+                        Cant.
+                      </label>
                       <input
+                        id={`item-qty-${line.key}`}
                         type="text"
                         inputMode="decimal"
                         aria-label={`Cantidad ítem ${index + 1}`}
@@ -741,7 +756,14 @@ export function EmitView({
                       />
                     </div>
                     <div className="flex-1">
+                      <label
+                        htmlFor={`item-price-${line.key}`}
+                        className="mb-1 block text-[11px] font-medium text-neutral-500"
+                      >
+                        Precio unit. (S/)
+                      </label>
                       <input
+                        id={`item-price-${line.key}`}
                         type="text"
                         inputMode="decimal"
                         aria-label={`Precio S/ ítem ${index + 1}`}

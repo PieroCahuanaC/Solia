@@ -274,6 +274,17 @@ class Receipt:
         """Return the SUNAT base filename without extension: RUC-TYPE-SERIES-CORRELATIVE."""
         return f"{self.company.ruc}-{self.document_type.value}-{self.series}-{self.correlative}"
 
+    @property
+    def pdf_filename(self) -> str:
+        """Return a human-readable Peruvian accounting PDF filename."""
+        prefixes = {
+            DocumentType.FACTURA: "Factura",
+            DocumentType.BOLETA: "Boleta",
+            DocumentType.CREDIT_NOTE: "NotaCredito",
+        }
+        prefix = prefixes[self.document_type]
+        return f"{prefix}-{self.company.ruc}-{self.series}-{self.correlative}.pdf"
+
 
 def create_cancellation_credit_note(
     original: Receipt,

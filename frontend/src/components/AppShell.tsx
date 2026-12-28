@@ -34,15 +34,15 @@ export function AppShell({
     <div className="min-h-screen bg-[#F7F7F5] text-[#111111]">
       {/* Slim top bar */}
       <header className="sticky top-0 z-20 border-b border-[#E5E5E5] bg-white">
-        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-3 px-4 sm:max-w-2xl">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="text-base font-semibold tracking-tight text-[#111111]">Solia</span>
             {companies.length > 0 && (
               <select
                 aria-label="Seleccionar empresa"
                 value={selectedCompanyId ?? ""}
                 onChange={(e) => onSelectCompany(e.target.value)}
-                className="max-w-[180px] truncate rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-xs font-medium text-[#111111] outline-none focus:border-[#111111]"
+                className="max-w-[175px] truncate rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-xs font-medium text-[#111111] outline-none focus:border-[#111111] sm:max-w-[280px]"
               >
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>

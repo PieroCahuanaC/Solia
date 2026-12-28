@@ -377,18 +377,28 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     assert emit_data["warnings"][0]["offered_price"] == "125.00"
     assert len(client.get(f"/api/v1/companies/{company_id}/products", headers=headers).json()) == 1
 
-    # 5. Download default (A4) & explicit 80mm PDFs, XML, and CDR
-    pdf_default = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
+    # 5. Download default (A4) & explicit 80mm PDFs, XML, and CDR + CORS exposed header
+    pdf_default = client.get(
+        f"/api/v1/receipts/{receipt_id}/pdf",
+        headers={**headers, "Origin": "http://localhost:5173"},
+    )
     assert pdf_default.status_code == 200
     assert pdf_default.headers["content-type"] == "application/pdf"
-    assert "-a4.pdf" in pdf_default.headers["content-disposition"]
+    assert (
+        pdf_default.headers["content-disposition"]
+        == 'attachment; filename="Boleta-20000000001-B001-1.pdf"'
+    )
+    assert "Content-Disposition" in pdf_default.headers.get("access-control-expose-headers", "")
     assert pdf_default.content.startswith(b"%PDF-")
 
     pdf_80 = client.get(
         f"/api/v1/receipts/{receipt_id}/pdf", params={"format": "80mm"}, headers=headers
     )
     assert pdf_80.status_code == 200
-    assert "-80mm.pdf" in pdf_80.headers["content-disposition"]
+    assert (
+        pdf_80.headers["content-disposition"]
+        == 'attachment; filename="Boleta-20000000001-B001-1.pdf"'
+    )
     assert pdf_80.content.startswith(b"%PDF-")
 
     xml_resp = client.get(f"/api/v1/receipts/{receipt_id}/xml", headers=headers)
@@ -412,7 +422,10 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     public_path = urlparse(share_data["pdf_url"]).path
     public_pdf = client.get(public_path)
     assert public_pdf.status_code == 200
-    assert "-a4.pdf" in public_pdf.headers["content-disposition"]
+    assert (
+        public_pdf.headers["content-disposition"]
+        == 'attachment; filename="Boleta-20000000001-B001-1.pdf"'
+    )
     assert public_pdf.content.startswith(b"%PDF-")
 
     assert client.get("/api/v1/public/receipts/tampered.token/pdf").status_code == 401
@@ -420,9 +433,17 @@ def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
     # 7. Void receipt via Credit Note (07) and verify second void returns 409
     void_resp = client.post(f"/api/v1/receipts/{receipt_id}/void", headers=headers)
     assert void_resp.status_code == 201
+    credit_note_id = void_resp.json()["id"]
     assert void_resp.json()["document_type"] == "07"
     assert void_resp.json()["document_number"] == "BC01-1"
     assert void_resp.json()["reference_receipt_id"] == receipt_id
+
+    cn_pdf = client.get(f"/api/v1/receipts/{credit_note_id}/pdf", headers=headers)
+    assert cn_pdf.status_code == 200
+    assert (
+        cn_pdf.headers["content-disposition"]
+        == 'attachment; filename="NotaCredito-20000000001-BC01-1.pdf"'
+    )
 
     detail_resp = client.get(f"/api/v1/receipts/{receipt_id}", headers=headers)
     assert detail_resp.status_code == 200
@@ -565,6 +586,10 @@ def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContex
 
     unlocked_pdf = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
     assert unlocked_pdf.status_code == 200
+    assert (
+        unlocked_pdf.headers["content-disposition"]
+        == 'attachment; filename="Factura-20999999999-F001-1.pdf"'
+    )
     assert unlocked_pdf.content.startswith(b"%PDF-")
 
     recovered_cdr = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)

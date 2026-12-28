@@ -25,6 +25,11 @@ export class ApiError extends Error {
   }
 }
 
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string | null;
+}
+
 export interface SoliaApiClient {
   listCompanies(): Promise<Company[]>;
   listSeries(companyId: string): Promise<DocumentSeries[]>;
@@ -46,7 +51,7 @@ export interface SoliaApiClient {
   getReceipt(receiptId: string): Promise<Receipt>;
   voidReceipt(receiptId: string, reasonDescription: string): Promise<Receipt>;
   reconcileReceipt(receiptId: string): Promise<Receipt>;
-  downloadReceiptPdf(receiptId: string): Promise<Blob>;
+  downloadReceiptPdf(receiptId: string): Promise<DownloadedFile>;
   downloadReceiptXml(receiptId: string): Promise<Blob>;
   createShareLink(receiptId: string, whatsappPhone?: string): Promise<ShareLinkResponse>;
 }
@@ -170,7 +175,10 @@ export function createSoliaApiClient(options: Partial<HttpClientOptions> & {
 
     downloadReceiptPdf: async (receiptId) => {
       const response = await requestRaw(`/api/v1/receipts/${receiptId}/pdf?format=a4`);
-      return response.blob();
+      return {
+        blob: await response.blob(),
+        filename: extractFilenameFromDisposition(response.headers.get("Content-Disposition")),
+      };
     },
 
     downloadReceiptXml: async (receiptId) => {
@@ -187,6 +195,45 @@ export function createSoliaApiClient(options: Partial<HttpClientOptions> & {
         }),
       }),
   };
+}
+
+/** Extract a clean filename from an HTTP Content-Disposition header. */
+export function extractFilenameFromDisposition(header: string | null): string | null {
+  if (!header) {
+    return null;
+  }
+  const utf8Match = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      return utf8Match[1].trim();
+    }
+  }
+  const quotedMatch = /filename\s*=\s*"([^"]+)"/i.exec(header);
+  if (quotedMatch?.[1]) {
+    return quotedMatch[1].trim();
+  }
+  const unquotedMatch = /filename\s*=\s*([^;\s]+)/i.exec(header);
+  if (unquotedMatch?.[1]) {
+    return unquotedMatch[1].trim();
+  }
+  return null;
+}
+
+/** Build a readable Emprender SUNAT-style PDF filename fallback from receipt metadata. */
+export function buildFallbackPdfFilename(receipt: Receipt): string {
+  const prefix =
+    receipt.document_type === "01"
+      ? "Factura"
+      : receipt.document_type === "07"
+        ? "NotaCredito"
+        : "Boleta";
+  const ruc = receipt.sunat_filename.split("-")[0]?.trim();
+  if (ruc) {
+    return `${prefix}-${ruc}-${receipt.series}-${receipt.correlative}.pdf`;
+  }
+  return `${prefix}-${receipt.series}-${receipt.correlative}.pdf`;
 }
 
 /** Open or trigger a browser download for a returned Blob (PDF/XML). */
