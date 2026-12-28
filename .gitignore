@@ -26,6 +26,6 @@ htmlcov/
 certs/
 
 # Generated SUNAT artifacts (XMLs, ZIPs, CDRs, PDFs)
-storage/
-artifacts/
+/storage/
+/artifacts/
 *.zip

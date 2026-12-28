@@ -15,3 +15,15 @@ class InvalidStateTransitionError(DomainError):
 
 class PdfGenerationNotAllowedError(DomainError):
     """Raised when PDF generation is attempted before SUNAT CDR acceptance."""
+
+
+class ReceiptAlreadyVoidedError(DomainError):
+    """Raised when attempting to void a receipt that already has an accepted Credit Note."""
+
+
+class DuplicateResourceError(DomainError):
+    """Raised when attempting to create a duplicate unique domain entity."""
+
+
+class ResourceNotFoundError(DomainError):
+    """Raised when a requested domain entity cannot be found."""

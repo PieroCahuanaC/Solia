@@ -1,11 +1,15 @@
 """Pure-Python billing domain layer (zero third-party dependencies)."""
 
 from solia.domain.amount_words import amount_to_spanish_words
+from solia.domain.catalog import PriceWarning, Product, evaluate_sale_price
 from solia.domain.exceptions import (
     DomainError,
     DomainValidationError,
+    DuplicateResourceError,
     InvalidStateTransitionError,
     PdfGenerationNotAllowedError,
+    ReceiptAlreadyVoidedError,
+    ResourceNotFoundError,
 )
 from solia.domain.models import (
     BOLETA_DNI_THRESHOLD,
@@ -43,16 +47,22 @@ __all__ = [
     "DocumentType",
     "DomainError",
     "DomainValidationError",
+    "DuplicateResourceError",
     "InvalidStateTransitionError",
     "LineItemInput",
     "PdfGenerationNotAllowedError",
+    "PriceWarning",
+    "Product",
     "Receipt",
+    "ReceiptAlreadyVoidedError",
     "ReceiptStatus",
     "ReceiptTotals",
+    "ResourceNotFoundError",
     "amount_to_spanish_words",
     "calculate_receipt_totals",
     "can_generate_pdf",
     "create_cancellation_credit_note",
     "ensure_pdf_generation_allowed",
+    "evaluate_sale_price",
     "transition_status",
 ]
