@@ -172,6 +172,7 @@ class EmitPersistedReceiptUseCase:
             pfx_password=pfx_password,
             sol_user=company.sol_user,
             sol_password=sol_password,
+            sunat_env=company.sunat_env,
         )
 
         xml_path = self._file_storage.save_bytes(
@@ -281,6 +282,7 @@ class VoidPersistedReceiptUseCase:
             pfx_password=pfx_password,
             sol_user=company.sol_user,
             sol_password=sol_password,
+            sunat_env=company.sunat_env,
         )
 
         xml_path = self._file_storage.save_bytes(
@@ -348,6 +350,7 @@ class ReconcilePersistedReceiptUseCase:
             receipt=record.receipt,
             sol_user=company.sol_user,
             sol_password=sol_password,
+            sunat_env=company.sunat_env,
         )
 
         cdr_path = record.cdr_storage_path

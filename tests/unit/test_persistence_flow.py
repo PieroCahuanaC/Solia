@@ -80,7 +80,9 @@ class ProgrammableGateway:
         ruc: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         assert sol_password == "moddatos"
         return self.send_response
 
@@ -92,7 +94,9 @@ class ProgrammableGateway:
         correlative: int,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         assert sol_password == "moddatos"
         return self.consult_response
 

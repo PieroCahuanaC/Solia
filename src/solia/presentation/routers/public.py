@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Response
 from solia.domain.exceptions import ResourceNotFoundError
 from solia.domain.state_machine import ensure_pdf_generation_allowed
 from solia.presentation.dependencies import AppContainer, get_container
+from solia.presentation.rate_limit import enforce_public_pdf_rate_limit
 
 router = APIRouter(prefix="/api/v1/public", tags=["Public Share"])
 
@@ -12,6 +13,7 @@ router = APIRouter(prefix="/api/v1/public", tags=["Public Share"])
 @router.get("/receipts/{token}/pdf")
 def download_public_shared_pdf(
     token: str,
+    _rate_limit: None = Depends(enforce_public_pdf_rate_limit),
     container: AppContainer = Depends(get_container),
 ) -> Response:
     """Verify signed HMAC share token, enforce No-CDR No-PDF, and stream receipt PDF."""

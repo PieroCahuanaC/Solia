@@ -1,0 +1,35 @@
+# Virtual environments and local secrets
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+
+# Certificates, storage dumps, and local artifacts
+certs/
+storage/
+artifacts/
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.zip
+*.pdf
+
+# Frontend, docs, tests, and version control
+frontend/
+docs/
+tests/
+.git/
+.github/
+
+# Python and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/

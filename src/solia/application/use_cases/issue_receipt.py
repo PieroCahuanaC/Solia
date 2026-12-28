@@ -48,6 +48,7 @@ class IssueReceiptUseCase:
         pfx_password: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> IssueReceiptResult:
         """Issue a confirmed DRAFT receipt directly to SUNAT.
 
@@ -78,6 +79,7 @@ class IssueReceiptUseCase:
             ruc=sending_receipt.company.ruc,
             sol_user=sol_user,
             sol_password=sol_password,
+            sunat_env=sunat_env,
         )
 
         target_status = _OUTCOME_TO_STATUS[sunat_response.outcome]

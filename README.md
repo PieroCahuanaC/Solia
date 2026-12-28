@@ -40,7 +40,8 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | **Increment 1** | Pure-Python SUNAT Core Engine (`Factura 01`, `Boleta 03`, `Credit Note 07`, `getStatusCdr`, 107 offline unit tests, 100% domain coverage, 4/4 live SUNAT Beta `ResponseCode: 0`) | **Completed** |
 | **Increment 2** | Multi-RUC Supabase PostgreSQL Persistence (SQLAlchemy 2.0 + Alembic + RLS Lockdown), Atomic Correlatives (`SELECT ... FOR UPDATE`), Fernet Secret Encryption, Private Supabase Storage, Flexible Product Catalog, Pure-Python 80mm/A4 PDF + SUNAT QR Renderer, Signed Share Links & FastAPI REST API (Supabase Auth JWT) | **Completed** |
 | **Increment 3** | HITL AI Drafting Engine (Gemini primary + Groq optional), Local-Cache-First DNI/RUC Lookup (Decolecta), Emprender SUNAT A4 Default PDF, and Minimalist Mobile-First PWA (`frontend/` — React + TypeScript + Tailwind + Web Speech API + 1-Tap WhatsApp Sharing) | **Completed** |
-| **Increment 4** | Load & Security QA (`k6`, OWASP), MkDocs Site & Production Cutover | **Planned** |
+| **Increment 4A** | Production Hardening (Per-Company SUNAT Prod/Beta Routing, `4xxx` Observation & `0100–1999` Recovery Classification, Fail-Fast Prod Config, Sliding-Window Rate Limiting, Safe JSON Logging), Operational CLI (`onboard_company.py`, `import_catalog.py`), Render + Vercel Packaging & Runbook | **Completed** |
+| **Increment 4B** | Live Production Cutover (Real RUC 20 Onboarding, Prod RSA-SHA256 Checkpoint, Load & Security QA) | **Next** |
 
 ---
 
@@ -52,6 +53,7 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | [docs/02-requirements-bdd.md](docs/02-requirements-bdd.md) | Functional/non-functional requirements (`FR-01`–`FR-11`, ISO 25010) and Gherkin BDD criteria (`UC-01`–`UC-07`) |
 | [docs/03-architecture.md](docs/03-architecture.md) | Hexagonal architecture, state-machine & sequence Mermaid diagrams, and OWASP Top 10 baseline |
 | [docs/04-data-model.md](docs/04-data-model.md) | PostgreSQL 5-table ER diagram, data dictionary, 3NF/snapshot rationale, `FOR UPDATE` locking & migration plan |
+| [docs/05-deployment-and-runbook.md](docs/05-deployment-and-runbook.md) | Render + Vercel deployment guide, secret rotation checklist, multi-RUC onboarding CLI & incident playbook |
 | [docs/adr/0001-direct-sunat-pure-python.md](docs/adr/0001-direct-sunat-pure-python.md) | ADR-0001: Direct SUNAT integration (`SEE del Contribuyente`) in pure Python |
 | [docs/adr/0002-hexagonal-modular-monolith.md](docs/adr/0002-hexagonal-modular-monolith.md) | ADR-0002: Modular monolith with Hexagonal Architecture (Ports & Adapters) |
 | [docs/adr/0003-deterministic-tax-engine-with-ai-hitl.md](docs/adr/0003-deterministic-tax-engine-with-ai-hitl.md) | ADR-0003: Deterministic `Decimal` tax engine with AI Structured Outputs & mandatory HITL |

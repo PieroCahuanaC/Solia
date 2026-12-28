@@ -64,7 +64,9 @@ class FakeSunatGateway:
         ruc: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         self.last_filename_base = filename_base
         return self._response
 
@@ -76,7 +78,9 @@ class FakeSunatGateway:
         correlative: int,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         return self._response
 
 

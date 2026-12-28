@@ -27,6 +27,7 @@ class ReconcileReceiptUseCase:
         receipt: Receipt,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> ReconcileReceiptResult:
         """Query SUNAT for the CDR status of a PENDING_VERIFICATION receipt.
 
@@ -48,6 +49,7 @@ class ReconcileReceiptUseCase:
             correlative=receipt.correlative,
             sol_user=sol_user,
             sol_password=sol_password,
+            sunat_env=sunat_env,
         )
 
         if response.outcome == SunatSubmissionOutcome.TIMEOUT:

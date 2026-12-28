@@ -57,6 +57,19 @@ class CompanyRepositoryPort(Protocol):
         """Persist a new tenant company; raise DuplicateResourceError on duplicate RUC."""
         ...
 
+    def update_company_credentials(
+        self,
+        company_id: UUID,
+        *,
+        sunat_env: str,
+        sol_user: str,
+        sol_password_encrypted: str,
+        pfx_encrypted: bytes,
+        pfx_password_encrypted: str,
+    ) -> CompanyRecord:
+        """Rotate encrypted SUNAT SOL credentials, PKCS#12 certificate, and target environment."""
+        ...
+
     def get_company_by_id(self, company_id: UUID) -> CompanyRecord | None:
         """Fetch a tenant company by its UUID."""
         ...

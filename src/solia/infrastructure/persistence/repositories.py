@@ -215,6 +215,28 @@ class SqlAlchemyCompanyRepository:
                 f"Company with RUC {record.profile.ruc} already exists."
             ) from exc
 
+    def update_company_credentials(
+        self,
+        company_id: UUID,
+        *,
+        sunat_env: str,
+        sol_user: str,
+        sol_password_encrypted: str,
+        pfx_encrypted: bytes,
+        pfx_password_encrypted: str,
+    ) -> CompanyRecord:
+        with self._session_factory() as session, session.begin():
+            row = session.get(CompanyORM, company_id)
+            if row is None:
+                raise ResourceNotFoundError(f"Company {company_id} not found.")
+            row.sunat_env = sunat_env
+            row.sol_user = sol_user
+            row.sol_password_encrypted = sol_password_encrypted
+            row.pfx_encrypted = pfx_encrypted
+            row.pfx_password_encrypted = pfx_password_encrypted
+            session.flush()
+            return _company_orm_to_record(row)
+
     def get_company_by_id(self, company_id: UUID) -> CompanyRecord | None:
         with self._session_factory() as session:
             row = session.get(CompanyORM, company_id)

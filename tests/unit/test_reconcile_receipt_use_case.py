@@ -35,7 +35,9 @@ class FakeConsultGateway:
         ruc: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         raise AssertionError("send_bill should not be called during reconciliation.")
 
     def get_status_cdr(
@@ -46,7 +48,9 @@ class FakeConsultGateway:
         correlative: int,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         self.last_query = (ruc, document_type, series, correlative)
         return self._response
 

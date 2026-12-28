@@ -94,7 +94,9 @@ class ProgrammableGateway:
         ruc: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         return self.send_response
 
     def get_status_cdr(
@@ -105,7 +107,9 @@ class ProgrammableGateway:
         correlative: int,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
+        del sunat_env
         return self.consult_response
 
 

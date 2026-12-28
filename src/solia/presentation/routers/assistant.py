@@ -8,6 +8,10 @@ from solia.domain.exceptions import ResourceNotFoundError
 from solia.domain.models import CustomerIdType
 from solia.presentation.auth import AuthenticatedUser, get_current_user
 from solia.presentation.dependencies import AppContainer, get_container
+from solia.presentation.rate_limit import (
+    enforce_draft_rate_limit,
+    enforce_identity_rate_limit,
+)
 from solia.presentation.schemas import (
     DraftFromTextRequest,
     DraftReceiptResponse,
@@ -22,6 +26,7 @@ def draft_receipt_from_text(
     company_id: UUID,
     body: DraftFromTextRequest,
     _user: AuthenticatedUser = Depends(get_current_user),
+    _rate_limit: None = Depends(enforce_draft_rate_limit),
     container: AppContainer = Depends(get_container),
 ) -> DraftReceiptResponse:
     """Extract a deterministic editable receipt draft from Spanish text (HITL only, no SUNAT)."""
@@ -43,6 +48,7 @@ def lookup_customer_identity(
     id_type: CustomerIdType,
     id_number: str,
     _user: AuthenticatedUser = Depends(get_current_user),
+    _rate_limit: None = Depends(enforce_identity_rate_limit),
     container: AppContainer = Depends(get_container),
 ) -> IdentityLookupResponse:
     """Resolve Peruvian DNI ('1') or RUC ('6') via local cache first, then external API."""

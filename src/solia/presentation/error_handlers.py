@@ -12,6 +12,7 @@ from solia.domain.exceptions import (
     ReceiptAlreadyVoidedError,
     ResourceNotFoundError,
 )
+from solia.presentation.rate_limit import RateLimitExceededError
 
 
 def _error_json(status_code: int, code: str, detail: str) -> JSONResponse:
@@ -83,3 +84,15 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         del request
         return _error_json(status.HTTP_401_UNAUTHORIZED, "INVALID_SHARE_TOKEN", str(exc))
+
+    @app.exception_handler(RateLimitExceededError)
+    async def handle_rate_limit_exceeded(
+        request: Request,
+        exc: RateLimitExceededError,
+    ) -> JSONResponse:
+        del request
+        return JSONResponse(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            content={"code": "RATE_LIMIT_EXCEEDED", "detail": exc.detail},
+            headers={"Retry-After": str(exc.retry_after)},
+        )

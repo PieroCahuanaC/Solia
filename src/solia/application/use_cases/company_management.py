@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from solia.application.ports.persistence import (
     CompanyRecord,
@@ -90,6 +90,35 @@ class CompanyManagementUseCase:
         return RegisterCompanyResult(
             company=persisted_company,
             series=tuple(created_series),
+        )
+
+    def rotate_company_credentials(
+        self,
+        company_id: UUID,
+        *,
+        sol_user: str,
+        sol_password: str,
+        pfx_bytes: bytes,
+        pfx_password: str,
+        sunat_env: str,
+    ) -> CompanyRecord:
+        """Validate, encrypt, and rotate SUNAT credentials and certificate for an existing RUC."""
+        if not sol_user.strip():
+            raise DomainValidationError("sol_user must be non-empty.")
+        if not sol_password:
+            raise DomainValidationError("sol_password must be non-empty.")
+        if not pfx_bytes:
+            raise DomainValidationError("pfx_bytes must be non-empty.")
+        if sunat_env not in {"beta", "prod"}:
+            raise DomainValidationError("sunat_env must be 'beta' or 'prod'.")
+
+        return self._company_repo.update_company_credentials(
+            company_id=company_id,
+            sunat_env=sunat_env,
+            sol_user=sol_user.strip(),
+            sol_password_encrypted=self._secret_cipher.encrypt_text(sol_password),
+            pfx_encrypted=self._secret_cipher.encrypt_bytes(pfx_bytes),
+            pfx_password_encrypted=self._secret_cipher.encrypt_text(pfx_password),
         )
 
     def list_active_companies(self) -> list[CompanyRecord]:

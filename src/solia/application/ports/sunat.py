@@ -60,6 +60,7 @@ class SunatGatewayPort(Protocol):
         ruc: str,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
         """Package and transmit a signed XML receipt to SUNAT and parse its CDR response."""
         ...
@@ -72,6 +73,7 @@ class SunatGatewayPort(Protocol):
         correlative: int,
         sol_user: str,
         sol_password: str,
+        sunat_env: str = "beta",
     ) -> SunatResponse:
         """Query SUNAT getStatusCdr to recover a CDR for a receipt stuck in timeout."""
         ...
