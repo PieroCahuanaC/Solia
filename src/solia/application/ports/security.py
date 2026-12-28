@@ -1,6 +1,9 @@
-"""Hexagonal port for encrypting and decrypting tenant secrets at rest."""
+"""Hexagonal ports for tenant secret encryption and expiring PDF share tokens."""
 
 from typing import Protocol
+from uuid import UUID
+
+from solia.application.ports.pdf import PdfFormat
 
 
 class SecretCipherPort(Protocol):
@@ -20,4 +23,16 @@ class SecretCipherPort(Protocol):
 
     def decrypt_bytes(self, ciphertext: bytes) -> bytes:
         """Decrypt ciphertext bytes back into the original binary payload."""
+        ...
+
+
+class ShareTokenPort(Protocol):
+    """Port for generating and verifying signed expiring public PDF share tokens."""
+
+    def create_token(self, receipt_id: UUID, pdf_format: PdfFormat, ttl_seconds: int) -> str:
+        """Create a signed URL-safe token encoding receipt_id, format, and expiration."""
+        ...
+
+    def verify_token(self, token: str) -> tuple[UUID, PdfFormat]:
+        """Verify token signature and expiration, returning (receipt_id, pdf_format)."""
         ...

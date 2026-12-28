@@ -19,6 +19,11 @@ dependencies = [
     "alembic>=1.13.0",
     "psycopg[binary]>=3.2.0",
     "python-dotenv>=1.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "fpdf2>=2.8.0",
+    "qrcode[pil]>=8.0",
+    "pyjwt[crypto]>=2.9.0",
 ]
 
 [project.optional-dependencies]
@@ -28,6 +33,7 @@ dev = [
     "ruff>=0.6.0",
     "mypy>=1.11.0",
     "types-requests>=2.32.0",
+    "httpx>=0.27.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -44,6 +50,9 @@ src = ["src", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
@@ -56,7 +65,7 @@ packages = ["solia"]
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
-module = ["zeep.*", "signxml.*", "lxml.*"]
+module = ["zeep.*", "signxml.*", "lxml.*", "qrcode.*", "fpdf.*", "PIL.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

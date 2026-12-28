@@ -26,8 +26,8 @@ Solia is structured as a **Modular Monolith with Hexagonal Architecture (Ports &
 
 - **`src/solia/domain/`** — Pure Python standard library only (**zero third-party imports**). Houses the deterministic 18% IGV tax engine (`Decimal` + `ROUND_HALF_UP`), receipt lifecycle state machine (`DRAFT -> SIGNING -> SENDING -> ACCEPTED | REJECTED | PENDING_VERIFICATION`), **No-CDR, No-PDF** compliance gate, SUNAT document invariants (`01`, `03`, `07`), and Spanish amount-to-words converter.
 - **`src/solia/application/`** — Abstract Hexagonal ports (`Protocol`) and use cases (`IssueReceiptUseCase`, `ReconcileReceiptUseCase`).
-- **`src/solia/infrastructure/`** — Concrete adapters (`JinjaUblXmlRenderer`, `SignXmlSigner`, `ZeepSunatGateway` with bundled local WSDLs, and upcoming PostgreSQL/PDF/LLM adapters).
-- **`src/solia/presentation/`** — FastAPI routers and Pydantic HTTP contracts (Increment 2).
+- **`src/solia/infrastructure/`** — Concrete adapters (`JinjaUblXmlRenderer`, `SignXmlSigner`, `ZeepSunatGateway` with bundled local WSDLs, SQLAlchemy 2.0 + Alembic on Supabase PostgreSQL, `FernetSecretCipher`, `HmacShareTokenService`, `SupabaseFileStorage`, and pure-Python `FpdfReceiptRenderer`).
+- **`src/solia/presentation/`** — FastAPI REST API (`create_app`), Pydantic v2 `Decimal` schemas, Supabase Auth JWKS JWT verification, and signed public PDF share endpoints.
 
 See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, state-machine, and sequence diagrams plus the OWASP Top 10 security baseline.
 
@@ -38,7 +38,7 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | Increment | Scope | Status |
 | :--- | :--- | :--- |
 | **Increment 1** | Pure-Python SUNAT Core Engine (`Factura 01`, `Boleta 03`, `Credit Note 07`, `getStatusCdr`, 107 offline unit tests, 100% domain coverage, 4/4 live SUNAT Beta `ResponseCode: 0`) | **Completed** |
-| **Increment 2** | Multi-RUC PostgreSQL Persistence, Atomic Correlatives (`SELECT ... FOR UPDATE`), Flexible Product Catalog, PDF/QR Renderer & FastAPI REST API | **Next** |
+| **Increment 2** | Multi-RUC Supabase PostgreSQL Persistence (SQLAlchemy 2.0 + Alembic + RLS Lockdown), Atomic Correlatives (`SELECT ... FOR UPDATE`), Fernet Secret Encryption, Private Supabase Storage, Flexible Product Catalog, Pure-Python 80mm/A4 PDF + SUNAT QR Renderer, Signed Share Links & FastAPI REST API (Supabase Auth JWT) | **Completed** |
 | **Increment 3** | Mobile-First PWA + HITL AI Copilot (Chat/Voice) & 1-Tap `wa.me` WhatsApp PDF Sharing | **Planned** |
 | **Increment 4** | Load & Security QA (`k6`, OWASP), MkDocs Site & Production Cutover | **Planned** |
 
@@ -51,10 +51,13 @@ See [docs/03-architecture.md](docs/03-architecture.md) for Mermaid component, st
 | [docs/01-product-spec.md](docs/01-product-spec.md) | Product vision, MYPE problem statement, MVP v1.0 scope, and regulatory constraints |
 | [docs/02-requirements-bdd.md](docs/02-requirements-bdd.md) | Functional/non-functional requirements (`FR-01`–`FR-11`, ISO 25010) and Gherkin BDD criteria (`UC-01`–`UC-07`) |
 | [docs/03-architecture.md](docs/03-architecture.md) | Hexagonal architecture, state-machine & sequence Mermaid diagrams, and OWASP Top 10 baseline |
+| [docs/04-data-model.md](docs/04-data-model.md) | PostgreSQL 5-table ER diagram, data dictionary, 3NF/snapshot rationale, `FOR UPDATE` locking & migration plan |
 | [docs/adr/0001-direct-sunat-pure-python.md](docs/adr/0001-direct-sunat-pure-python.md) | ADR-0001: Direct SUNAT integration (`SEE del Contribuyente`) in pure Python |
 | [docs/adr/0002-hexagonal-modular-monolith.md](docs/adr/0002-hexagonal-modular-monolith.md) | ADR-0002: Modular monolith with Hexagonal Architecture (Ports & Adapters) |
 | [docs/adr/0003-deterministic-tax-engine-with-ai-hitl.md](docs/adr/0003-deterministic-tax-engine-with-ai-hitl.md) | ADR-0003: Deterministic `Decimal` tax engine with AI Structured Outputs & mandatory HITL |
 | [docs/adr/0004-sunat-xmldsig-sha256-and-local-wsdl.md](docs/adr/0004-sunat-xmldsig-sha256-and-local-wsdl.md) | ADR-0004: XMLDSig `RSA-SHA256` with `signxml 5.x` and bundled local SUNAT WSDLs |
+| [docs/adr/0005-supabase-persistence-and-secret-encryption.md](docs/adr/0005-supabase-persistence-and-secret-encryption.md) | ADR-0005: Supabase PostgreSQL persistence, Fernet encryption at rest & private Storage adapter |
+| [docs/adr/0006-fastapi-supabase-jwt-rls-and-fpdf2.md](docs/adr/0006-fastapi-supabase-jwt-rls-and-fpdf2.md) | ADR-0006: FastAPI + Supabase JWT/RLS lockdown, HMAC signed share links & pure-Python `fpdf2` |
 
 ---
 
@@ -76,8 +79,12 @@ mypy src
 # 4. Run offline unit tests with domain coverage gate (>= 85%)
 pytest -m "not integration" --cov=src/solia/domain --cov-fail-under=85 --cov-report=term-missing
 
-# 5. Run live SUNAT Beta integration tests (Factura 01, Boleta 03, Credit Note 07)
+# 5. Run live SUNAT Beta + Supabase integration tests (Factura 01, Boleta 03, Credit Note 07)
 pytest -m integration -s
+
+# 6. Apply database migrations and start the local FastAPI server (Swagger UI at http://localhost:8000/docs)
+alembic upgrade head
+uvicorn solia.presentation.main:app --reload
 ```
 
 > **Zero Secrets on Disk:** The live SUNAT Beta integration suite generates a temporary self-signed RSA-2048 `.pfx` certificate purely in memory via `cryptography` and uses SUNAT's public Beta sandbox credentials (`20000000001` / `MODDATOS`), leaving zero `.pfx`, `.xml`, or `.zip` files on disk.

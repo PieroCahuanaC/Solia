@@ -27,3 +27,7 @@ class DuplicateResourceError(DomainError):
 
 class ResourceNotFoundError(DomainError):
     """Raised when a requested domain entity cannot be found."""
+
+
+class InvalidShareTokenError(DomainError):
+    """Raised when a signed PDF share token is malformed, tampered, or expired."""

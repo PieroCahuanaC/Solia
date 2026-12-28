@@ -1,0 +1,443 @@
+"""Comprehensive offline FastAPI TestClient suite covering all Increment 2B endpoints."""
+
+import base64
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass
+from urllib.parse import urlparse
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+from solia.application.ports.sunat import (
+    SignedXmlResult,
+    SunatResponse,
+    SunatSubmissionOutcome,
+)
+from solia.application.use_cases.company_management import CompanyManagementUseCase
+from solia.application.use_cases.issue_receipt import IssueReceiptUseCase
+from solia.application.use_cases.persisted_billing import (
+    EmitPersistedReceiptUseCase,
+    ReconcilePersistedReceiptUseCase,
+    VoidPersistedReceiptUseCase,
+)
+from solia.application.use_cases.product_catalog import ProductCatalogUseCase
+from solia.application.use_cases.reconcile_receipt import ReconcileReceiptUseCase
+from solia.domain import Receipt
+from solia.infrastructure.config import AppSettings
+from solia.infrastructure.pdf import FpdfReceiptRenderer
+from solia.infrastructure.persistence import (
+    Base,
+    SqlAlchemyCompanyRepository,
+    SqlAlchemyProductRepository,
+    SqlAlchemyReceiptRepository,
+    create_db_engine,
+    create_session_factory,
+)
+from solia.infrastructure.security import (
+    FernetSecretCipher,
+    HmacShareTokenService,
+    generate_master_key,
+)
+from solia.infrastructure.storage import InMemoryFileStorage
+from solia.presentation.auth import SupabaseJwtVerifier
+from solia.presentation.dependencies import AppContainer
+from solia.presentation.main import create_app
+
+_TEST_JWT_SECRET = "solia-test-jwt-secret-key-at-least-32-bytes"
+
+
+class FakeRenderer:
+    def render(self, receipt: Receipt) -> str:
+        return f"<Doc id='{receipt.sunat_filename}'/>"
+
+
+class FakeSigner:
+    def sign(self, xml_str: str, pfx_bytes: bytes, pfx_password: str) -> SignedXmlResult:
+        return SignedXmlResult(
+            xml_bytes=xml_str.encode("ISO-8859-1"),
+            digest_value="API-DIGEST-BASE64==",
+        )
+
+
+class ProgrammableGateway:
+    def __init__(self) -> None:
+        self.send_response = SunatResponse(
+            outcome=SunatSubmissionOutcome.ACCEPTED,
+            code="0",
+            description="El comprobante ha sido aceptado",
+            cdr_xml_bytes=b"<ApplicationResponse>CDR-OK</ApplicationResponse>",
+        )
+        self.consult_response = SunatResponse(
+            outcome=SunatSubmissionOutcome.ACCEPTED,
+            code="0",
+            description="CDR recuperado via getStatusCdr",
+            cdr_xml_bytes=b"<ApplicationResponse>CDR-RECOVERED</ApplicationResponse>",
+        )
+
+    def send_bill(
+        self,
+        filename_base: str,
+        signed_xml_bytes: bytes,
+        ruc: str,
+        sol_user: str,
+        sol_password: str,
+    ) -> SunatResponse:
+        return self.send_response
+
+    def get_status_cdr(
+        self,
+        ruc: str,
+        document_type: str,
+        series: str,
+        correlative: int,
+        sol_user: str,
+        sol_password: str,
+    ) -> SunatResponse:
+        return self.consult_response
+
+
+@dataclass
+class ApiTestContext:
+    client: TestClient
+    gateway: ProgrammableGateway
+    auth_headers: dict[str, str]
+
+
+@pytest.fixture
+def api_ctx() -> Iterator[ApiTestContext]:
+    engine = create_db_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    session_factory = create_session_factory(engine)
+
+    company_repo = SqlAlchemyCompanyRepository(session_factory)
+    product_repo = SqlAlchemyProductRepository(session_factory)
+    receipt_repo = SqlAlchemyReceiptRepository(session_factory)
+
+    master_key = generate_master_key()
+    cipher = FernetSecretCipher(master_key)
+    share_token_service = HmacShareTokenService(master_key)
+    storage = InMemoryFileStorage()
+    pdf_generator = FpdfReceiptRenderer()
+    gateway = ProgrammableGateway()
+
+    issue_uc = IssueReceiptUseCase(FakeRenderer(), FakeSigner(), gateway)
+    reconcile_uc = ReconcileReceiptUseCase(gateway)
+
+    settings = AppSettings(
+        public_base_url="http://testserver",
+        share_link_ttl_seconds=3600,
+    )
+    container = AppContainer(
+        settings=settings,
+        jwt_verifier=SupabaseJwtVerifier(jwt_secret=_TEST_JWT_SECRET),
+        company_repo=company_repo,
+        product_repo=product_repo,
+        receipt_repo=receipt_repo,
+        secret_cipher=cipher,
+        share_token_service=share_token_service,
+        file_storage=storage,
+        pdf_generator=pdf_generator,
+        company_uc=CompanyManagementUseCase(company_repo, cipher),
+        catalog_uc=ProductCatalogUseCase(product_repo),
+        emit_uc=EmitPersistedReceiptUseCase(
+            company_repo, receipt_repo, product_repo, cipher, storage, issue_uc
+        ),
+        void_uc=VoidPersistedReceiptUseCase(
+            company_repo, receipt_repo, cipher, storage, issue_uc
+        ),
+        reconcile_persisted_uc=ReconcilePersistedReceiptUseCase(
+            company_repo, receipt_repo, cipher, storage, reconcile_uc
+        ),
+        engine=engine,
+    )
+
+    app = create_app(container=container, settings=settings)
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "sub": "seller-001",
+            "email": "seller@solia.pe",
+            "role": "authenticated",
+            "aud": "authenticated",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        _TEST_JWT_SECRET,
+        algorithm="HS256",
+    )
+
+    try:
+        with TestClient(app) as client:
+            yield ApiTestContext(
+                client=client,
+                gateway=gateway,
+                auth_headers={"Authorization": f"Bearer {token}"},
+            )
+    finally:
+        container.close()
+
+
+def _register_company_payload(ruc: str = "20000000001") -> dict[str, object]:
+    return {
+        "ruc": ruc,
+        "legal_name": "SOLIA DEMO S.A.C.",
+        "trade_name": "SOLIA",
+        "ubigeo": "150101",
+        "address": "AV. LARCO 123",
+        "department": "LIMA",
+        "province": "LIMA",
+        "district": "MIRAFLORES",
+        "address_type_code": "0000",
+        "sunat_env": "beta",
+        "sol_user": "MODDATOS",
+        "sol_password": "secret-sol-password",
+        "pfx_base64": base64.b64encode(b"FAKE-PFX-BYTES").decode("ascii"),
+        "pfx_password": "secret-pfx-password",
+    }
+
+
+def test_health_and_unauthenticated_protection(api_ctx: ApiTestContext) -> None:
+    health = api_ctx.client.get("/health")
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok", "service": "solia"}
+
+    # Protected endpoints must reject requests without valid Bearer JWT
+    assert api_ctx.client.get("/api/v1/companies").status_code == 401
+    assert (
+        api_ctx.client.post("/api/v1/companies", json=_register_company_payload()).status_code
+        == 401
+    )
+
+
+def test_full_multi_ruc_catalog_emission_pdf_share_and_void_flow(
+    api_ctx: ApiTestContext,
+) -> None:
+    client = api_ctx.client
+    headers = api_ctx.auth_headers
+
+    # 1. Register company -> 201 and ZERO secret fields leaked
+    reg_resp = client.post("/api/v1/companies", json=_register_company_payload(), headers=headers)
+    assert reg_resp.status_code == 201
+    reg_data = reg_resp.json()
+    company_data = reg_data["company"]
+    company_id = company_data["id"]
+
+    for forbidden_key in (
+        "sol_password",
+        "sol_password_encrypted",
+        "pfx_base64",
+        "pfx_encrypted",
+        "pfx_password",
+        "pfx_password_encrypted",
+    ):
+        assert forbidden_key not in company_data
+    assert "secret-sol-password" not in reg_resp.text
+    assert "secret-pfx-password" not in reg_resp.text
+    assert len(reg_data["series"]) == 4
+
+    # 2. List companies & series
+    assert len(client.get("/api/v1/companies", headers=headers).json()) == 1
+    series_resp = client.get(f"/api/v1/companies/{company_id}/series", headers=headers)
+    assert series_resp.status_code == 200
+    assert {s["series"] for s in series_resp.json()} == {"F001", "B001", "FC01", "BC01"}
+
+    # 3. Create, search, and PATCH catalog product
+    prod_resp = client.post(
+        f"/api/v1/companies/{company_id}/products",
+        json={
+            "canonical_name": "Silla ergonómica",
+            "category": "Oficina",
+            "suggested_price": "150.00",
+            "min_price": "130.00",
+        },
+        headers=headers,
+    )
+    assert prod_resp.status_code == 201
+    product_id = prod_resp.json()["id"]
+
+    search_resp = client.get(
+        f"/api/v1/companies/{company_id}/products",
+        params={"q": "silla"},
+        headers=headers,
+    )
+    assert search_resp.status_code == 200
+    assert len(search_resp.json()) == 1
+
+    patch_resp = client.patch(
+        f"/api/v1/companies/{company_id}/products/{product_id}",
+        json={"suggested_price": "160.00"},
+        headers=headers,
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["suggested_price"] == "160.00"
+    assert patch_resp.json()["min_price"] == "130.00"
+
+    # 4. Emit Boleta at negotiated price below min_price -> soft warning, no catalog duplication
+    emit_resp = client.post(
+        f"/api/v1/companies/{company_id}/receipts",
+        json={
+            "document_type": "03",
+            "series": "B001",
+            "customer": {
+                "id_type": "-",
+                "id_number": "-",
+                "legal_name": "CLIENTE VARIOS",
+            },
+            "items": [
+                {
+                    "description": "Silla ergonómica",
+                    "quantity": "1",
+                    "unit_price": "125.00",
+                    "igv_included": True,
+                    "product_id": product_id,
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert emit_resp.status_code == 201
+    emit_data = emit_resp.json()
+    receipt_id = emit_data["receipt"]["id"]
+    assert emit_data["receipt"]["status"] == "ACCEPTED"
+    assert emit_data["receipt"]["payable_total"] == "125.00"
+    assert emit_data["receipt"]["pdf_available"] is True
+    assert len(emit_data["warnings"]) == 1
+    assert emit_data["warnings"][0]["offered_price"] == "125.00"
+    assert len(client.get(f"/api/v1/companies/{company_id}/products", headers=headers).json()) == 1
+
+    # 5. Download 80mm & A4 PDFs, XML, and CDR
+    pdf_80 = client.get(
+        f"/api/v1/receipts/{receipt_id}/pdf", params={"format": "80mm"}, headers=headers
+    )
+    assert pdf_80.status_code == 200
+    assert pdf_80.headers["content-type"] == "application/pdf"
+    assert pdf_80.content.startswith(b"%PDF-")
+
+    pdf_a4 = client.get(
+        f"/api/v1/receipts/{receipt_id}/pdf", params={"format": "a4"}, headers=headers
+    )
+    assert pdf_a4.status_code == 200
+    assert pdf_a4.content.startswith(b"%PDF-")
+
+    xml_resp = client.get(f"/api/v1/receipts/{receipt_id}/xml", headers=headers)
+    assert xml_resp.status_code == 200
+    assert b"<Doc id='20000000001-03-B001-1'/>" in xml_resp.content
+
+    cdr_resp = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)
+    assert cdr_resp.status_code == 200
+    assert cdr_resp.content == b"<ApplicationResponse>CDR-OK</ApplicationResponse>"
+
+    # 6. Create temporary signed share link + download public PDF WITHOUT auth
+    share_resp = client.post(
+        f"/api/v1/receipts/{receipt_id}/share-link",
+        json={"format": "80mm", "whatsapp_phone": "987654321"},
+        headers=headers,
+    )
+    assert share_resp.status_code == 200
+    share_data = share_resp.json()
+    assert share_data["wa_me_url"].startswith("https://wa.me/51987654321?text=")
+
+    public_path = urlparse(share_data["pdf_url"]).path
+    public_pdf = client.get(public_path)  # intentionally unauthenticated
+    assert public_pdf.status_code == 200
+    assert public_pdf.headers["content-type"] == "application/pdf"
+    assert public_pdf.content.startswith(b"%PDF-")
+
+    # Tampered token must return 401
+    assert client.get("/api/v1/public/receipts/tampered.token/pdf").status_code == 401
+
+    # 7. Void receipt via Credit Note (07) and verify second void returns 409
+    void_resp = client.post(f"/api/v1/receipts/{receipt_id}/void", headers=headers)
+    assert void_resp.status_code == 201
+    assert void_resp.json()["document_type"] == "07"
+    assert void_resp.json()["document_number"] == "BC01-1"
+    assert void_resp.json()["reference_receipt_id"] == receipt_id
+
+    detail_resp = client.get(f"/api/v1/receipts/{receipt_id}", headers=headers)
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["is_voided"] is True
+
+    second_void = client.post(f"/api/v1/receipts/{receipt_id}/void", headers=headers)
+    assert second_void.status_code == 409
+    assert second_void.json()["code"] == "RECEIPT_ALREADY_VOIDED"
+
+    # List receipt history with filter
+    filtered = client.get(
+        f"/api/v1/companies/{company_id}/receipts",
+        params={"document_type": "07", "status": "ACCEPTED"},
+        headers=headers,
+    )
+    assert filtered.status_code == 200
+    assert len(filtered.json()) == 1
+
+
+def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContext) -> None:
+    client = api_ctx.client
+    headers = api_ctx.auth_headers
+
+    reg_resp = client.post(
+        "/api/v1/companies",
+        json=_register_company_payload(ruc="20999999999"),
+        headers=headers,
+    )
+    company_id = reg_resp.json()["company"]["id"]
+
+    # Simulate SUNAT SOAP timeout
+    api_ctx.gateway.send_response = SunatResponse(
+        outcome=SunatSubmissionOutcome.TIMEOUT,
+        code=None,
+        description="Read timed out",
+    )
+    emit_resp = client.post(
+        f"/api/v1/companies/{company_id}/receipts",
+        json={
+            "document_type": "01",
+            "series": "F001",
+            "customer": {
+                "id_type": "6",
+                "id_number": "20601234567",
+                "legal_name": "CLIENTE TIMEOUT S.A.C.",
+            },
+            "items": [
+                {
+                    "description": "Monitor 27 pulgadas",
+                    "quantity": "1",
+                    "unit_price": "850.00",
+                    "igv_included": True,
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert emit_resp.status_code == 201
+    receipt_id = emit_resp.json()["receipt"]["id"]
+    assert emit_resp.json()["receipt"]["status"] == "PENDING_VERIFICATION"
+    assert emit_resp.json()["receipt"]["pdf_available"] is False
+
+    # No-CDR, No-PDF gate strictly blocks PDF & share-link with 409, and CDR returns 404
+    blocked_pdf = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
+    assert blocked_pdf.status_code == 409
+    assert blocked_pdf.json()["code"] == "PDF_GENERATION_NOT_ALLOWED"
+
+    blocked_share = client.post(f"/api/v1/receipts/{receipt_id}/share-link", headers=headers)
+    assert blocked_share.status_code == 409
+    assert blocked_share.json()["code"] == "PDF_GENERATION_NOT_ALLOWED"
+
+    missing_cdr = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)
+    assert missing_cdr.status_code == 404
+
+    # Reconcile via getStatusCdr -> transitions to ACCEPTED and unlocks PDF + CDR
+    rec_resp = client.post(f"/api/v1/receipts/{receipt_id}/reconcile", headers=headers)
+    assert rec_resp.status_code == 200
+    assert rec_resp.json()["status"] == "ACCEPTED"
+    assert rec_resp.json()["pdf_available"] is True
+
+    unlocked_pdf = client.get(f"/api/v1/receipts/{receipt_id}/pdf", headers=headers)
+    assert unlocked_pdf.status_code == 200
+    assert unlocked_pdf.content.startswith(b"%PDF-")
+
+    recovered_cdr = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)
+    assert recovered_cdr.status_code == 200
+    assert recovered_cdr.content == b"<ApplicationResponse>CDR-RECOVERED</ApplicationResponse>"

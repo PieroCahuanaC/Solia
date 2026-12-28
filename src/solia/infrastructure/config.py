@@ -9,6 +9,9 @@ from dotenv import load_dotenv
 DEFAULT_SUNAT_ENV = "beta"
 DEFAULT_SUNAT_BETA_WSDL = "https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService?wsdl"
 DEFAULT_STORAGE_BUCKET = "sunat-artifacts"
+DEFAULT_CORS_ORIGINS: tuple[str, ...] = ("http://localhost:5173", "http://localhost:3000")
+DEFAULT_PUBLIC_BASE_URL = "http://localhost:8000"
+DEFAULT_SHARE_LINK_TTL_SECONDS = 604_800  # 7 days
 
 
 @dataclass(frozen=True)
@@ -21,7 +24,11 @@ class AppSettings:
     supabase_url: str | None = None
     supabase_service_role_key: str | None = None
     supabase_storage_bucket: str = DEFAULT_STORAGE_BUCKET
+    supabase_jwt_secret: str | None = None
     solia_master_key: str | None = None
+    cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
+    public_base_url: str = DEFAULT_PUBLIC_BASE_URL
+    share_link_ttl_seconds: int = DEFAULT_SHARE_LINK_TTL_SECONDS
 
     @property
     def has_database_config(self) -> bool:
@@ -49,6 +56,23 @@ def normalize_database_url(database_url: str) -> str:
     return trimmed
 
 
+def _parse_cors_origins(raw: str | None) -> tuple[str, ...]:
+    if not raw or not raw.strip():
+        return DEFAULT_CORS_ORIGINS
+    parsed = tuple(origin.strip() for origin in raw.split(",") if origin.strip())
+    return parsed or DEFAULT_CORS_ORIGINS
+
+
+def _parse_positive_int(raw: str | None, default: int) -> int:
+    if not raw or not raw.strip():
+        return default
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
 def load_settings(dotenv_path: Path | str | None = None, *, override: bool = False) -> AppSettings:
     """Load environment variables from .env (if present) without failing when unset."""
     load_dotenv(dotenv_path=dotenv_path, override=override)
@@ -69,5 +93,15 @@ def load_settings(dotenv_path: Path | str | None = None, *, override: bool = Fal
             os.getenv("SUPABASE_STORAGE_BUCKET", DEFAULT_STORAGE_BUCKET).strip()
             or DEFAULT_STORAGE_BUCKET
         ),
+        supabase_jwt_secret=os.getenv("SUPABASE_JWT_SECRET", "").strip() or None,
         solia_master_key=os.getenv("SOLIA_MASTER_KEY", "").strip() or None,
+        cors_origins=_parse_cors_origins(os.getenv("CORS_ORIGINS")),
+        public_base_url=(
+            os.getenv("PUBLIC_BASE_URL", DEFAULT_PUBLIC_BASE_URL).strip().rstrip("/")
+            or DEFAULT_PUBLIC_BASE_URL
+        ),
+        share_link_ttl_seconds=_parse_positive_int(
+            os.getenv("SHARE_LINK_TTL_SECONDS"),
+            DEFAULT_SHARE_LINK_TTL_SECONDS,
+        ),
     )

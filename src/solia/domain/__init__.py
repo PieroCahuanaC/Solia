@@ -6,6 +6,7 @@ from solia.domain.exceptions import (
     DomainError,
     DomainValidationError,
     DuplicateResourceError,
+    InvalidShareTokenError,
     InvalidStateTransitionError,
     PdfGenerationNotAllowedError,
     ReceiptAlreadyVoidedError,
@@ -25,6 +26,7 @@ from solia.domain.models import (
     ReceiptTotals,
     create_cancellation_credit_note,
 )
+from solia.domain.qr import build_sunat_qr_payload
 from solia.domain.state_machine import (
     ALLOWED_TRANSITIONS,
     ReceiptStatus,
@@ -48,6 +50,7 @@ __all__ = [
     "DomainError",
     "DomainValidationError",
     "DuplicateResourceError",
+    "InvalidShareTokenError",
     "InvalidStateTransitionError",
     "LineItemInput",
     "PdfGenerationNotAllowedError",
@@ -59,6 +62,7 @@ __all__ = [
     "ReceiptTotals",
     "ResourceNotFoundError",
     "amount_to_spanish_words",
+    "build_sunat_qr_payload",
     "calculate_receipt_totals",
     "can_generate_pdf",
     "create_cancellation_credit_note",
