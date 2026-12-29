@@ -94,6 +94,7 @@ const mockAcceptedReceipt: Receipt = {
 
 function makeFakeApi(): SoliaApiClient {
   return {
+    checkHealth: vi.fn().mockResolvedValue(undefined),
     listCompanies: vi.fn(),
     listSeries: vi.fn(),
     listProducts: vi.fn(),

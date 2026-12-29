@@ -8,18 +8,34 @@ import { HistoryView } from "./components/HistoryView";
 import { ListSkeleton } from "./components/ListSkeleton";
 import { LoginView } from "./components/LoginView";
 import { ReceiptDetailView } from "./components/ReceiptDetailView";
+import { ServerStatusBanner } from "./components/ServerStatusBanner";
 import { createSoliaApiClient } from "./lib/api";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
+import {
+  COLD_START_TIMEOUT_MESSAGE,
+  isTransientWakeupError,
+  runWithColdStartRetry,
+} from "./lib/wakeup";
 import type { Company, DocumentSeries, Product, Receipt } from "./types/api";
+
+type BackendWakeStatus = "idle" | "waking" | "ready" | "error";
+type CompaniesLoadState = "idle" | "loading" | "loaded" | "error";
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
 
+  const [backendStatus, setBackendStatus] = useState<BackendWakeStatus>("idle");
+  const [backendSlow, setBackendSlow] = useState(false);
+  const [healthRetryCount, setHealthRetryCount] = useState(0);
+
   const [activeTab, setActiveTab] = useState<AppTab>("emit");
   const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
-  const [loadingCompanies, setLoadingCompanies] = useState(false);
+  const [companiesLoadState, setCompaniesLoadState] = useState<CompaniesLoadState>("idle");
+  const [companiesSlow, setCompaniesSlow] = useState(false);
+  const [companiesError, setCompaniesError] = useState<string | null>(null);
+  const [companiesRetryCount, setCompaniesRetryCount] = useState(0);
 
   const [seriesList, setSeriesList] = useState<DocumentSeries[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -47,6 +63,9 @@ export function App() {
     setSelectedReceipt(null);
     setCompanies([]);
     setSelectedCompanyId(null);
+    setCompaniesLoadState("idle");
+    setCompaniesError(null);
+    setCompaniesSlow(false);
     if (supabase) {
       await supabase.auth.signOut();
     }
@@ -68,33 +87,77 @@ export function App() {
     [handleSignOut]
   );
 
-  // Load multi-RUC companies when authenticated
+  // Immediately ping GET /health on app load (even on Login screen) to wake Render in background
   useEffect(() => {
-    if (!session) return;
-    let cancelled = false;
-    setLoadingCompanies(true);
+    const controller = new AbortController();
+    setBackendStatus("waking");
+    setBackendSlow(false);
+
+    runWithColdStartRetry((attemptSignal) => api.checkHealth(attemptSignal), {
+      signal: controller.signal,
+      onSlow: () => setBackendSlow(true),
+    })
+      .then(() => {
+        if (controller.signal.aborted) return;
+        setBackendStatus("ready");
+        setBackendSlow(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setBackendStatus("error");
+        setBackendSlow(false);
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [api, healthRetryCount]);
+
+  // Load multi-RUC companies when authenticated, tolerating Render cold-start retries
+  useEffect(() => {
+    if (!session) {
+      setCompaniesLoadState("idle");
+      setCompaniesSlow(false);
+      setCompaniesError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCompaniesLoadState("loading");
+    setCompaniesSlow(false);
+    setCompaniesError(null);
     setTenantError(null);
-    api
-      .listCompanies()
+
+    runWithColdStartRetry((attemptSignal) => api.listCompanies(attemptSignal), {
+      signal: controller.signal,
+      onSlow: () => setCompaniesSlow(true),
+    })
       .then((list) => {
-        if (cancelled) return;
+        if (controller.signal.aborted) return;
         setCompanies(list);
         setSelectedCompanyId((prev) =>
           prev && list.some((c) => c.id === prev) ? prev : (list[0]?.id ?? null)
         );
+        setCompaniesLoadState("loaded");
+        setCompaniesSlow(false);
+        setBackendStatus("ready");
+        setBackendSlow(false);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setTenantError(err instanceof Error ? err.message : "No se pudieron cargar las empresas.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingCompanies(false);
+        if (controller.signal.aborted) return;
+        setCompaniesLoadState("error");
+        setCompaniesSlow(false);
+        setCompaniesError(
+          !isTransientWakeupError(err) && err instanceof Error && err.message.trim()
+            ? err.message
+            : COLD_START_TIMEOUT_MESSAGE
+        );
       });
+
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [session, api]);
+  }, [session, api, companiesRetryCount]);
 
   // Load series, catalog, and receipt history whenever active RUC changes
   useEffect(() => {
@@ -161,9 +224,16 @@ export function App() {
             ? "Falta configurar VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en frontend/.env."
             : null
         }
+        serverStatus={backendStatus}
+        showSlowWakeup={backendSlow}
+        onRetryServer={() => setHealthRetryCount((n) => n + 1)}
       />
     );
   }
+
+  const isLoadingInitialCompanies =
+    companiesLoadState === "idle" || companiesLoadState === "loading";
+  const showCompaniesWakeBanner = companiesSlow || (backendStatus === "waking" && backendSlow);
 
   return (
     <AppShell
@@ -177,8 +247,17 @@ export function App() {
       onSelectCompany={(id) => setSelectedCompanyId(id)}
       onSignOut={() => void handleSignOut()}
     >
-      {loadingCompanies ? (
-        <ListSkeleton rows={4} />
+      {isLoadingInitialCompanies ? (
+        <div className="space-y-4">
+          {showCompaniesWakeBanner && <ServerStatusBanner mode="waking" />}
+          <ListSkeleton rows={4} />
+        </div>
+      ) : companiesLoadState === "error" ? (
+        <ServerStatusBanner
+          mode="error"
+          errorMessage={companiesError}
+          onRetry={() => setCompaniesRetryCount((n) => n + 1)}
+        />
       ) : !selectedCompany ? (
         <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5 text-sm text-[#525252]">
           <p className="font-medium text-[#111111]">No hay empresas registradas.</p>

@@ -31,7 +31,8 @@ export interface DownloadedFile {
 }
 
 export interface SoliaApiClient {
-  listCompanies(): Promise<Company[]>;
+  checkHealth(signal?: AbortSignal): Promise<void>;
+  listCompanies(signal?: AbortSignal): Promise<Company[]>;
   listSeries(companyId: string): Promise<DocumentSeries[]>;
   listProducts(companyId: string, query?: string): Promise<Product[]>;
   createProduct(companyId: string, payload: CreateProductPayload): Promise<Product>;
@@ -116,7 +117,21 @@ export function createSoliaApiClient(options: Partial<HttpClientOptions> & {
   }
 
   return {
-    listCompanies: () => requestJson<Company[]>("/api/v1/companies"),
+    checkHealth: async (signal) => {
+      const response = await fetch(`${baseUrl}/health`, {
+        method: "GET",
+        signal,
+      });
+      if (!response.ok) {
+        throw new ApiError(
+          response.status,
+          "HEALTH_CHECK_FAILED",
+          `El servidor respondió con estado ${response.status}.`
+        );
+      }
+    },
+
+    listCompanies: (signal) => requestJson<Company[]>("/api/v1/companies", { signal }),
 
     listSeries: (companyId) =>
       requestJson<DocumentSeries[]>(`/api/v1/companies/${companyId}/series`),
