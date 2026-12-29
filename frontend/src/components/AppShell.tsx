@@ -39,18 +39,25 @@ export function AppShell({
       {/* Slim top bar + sticky Beta mode banner */}
       <header className="sticky top-0 z-20 border-b border-[#E5E5E5] bg-white">
         <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-3 px-4 sm:max-w-2xl">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="text-base font-semibold tracking-tight text-[#111111]">Solia</span>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <span className="shrink-0 text-base font-semibold tracking-tight text-[#111111]">
+              Solia
+            </span>
             {companies.length > 0 && (
               <select
                 aria-label="Seleccionar empresa"
+                title={
+                  selectedCompany
+                    ? `${selectedCompany.trade_name} (${selectedCompany.ruc})`
+                    : undefined
+                }
                 value={selectedCompanyId ?? ""}
                 onChange={(e) => onSelectCompany(e.target.value)}
-                className="max-w-[175px] truncate rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-xs font-medium text-[#111111] outline-none focus:border-[#111111] sm:max-w-[280px]"
+                className="min-w-0 flex-1 truncate rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-xs font-medium text-[#111111] outline-none focus:border-[#111111] sm:flex-none sm:max-w-[300px]"
               >
                 {companies.map((company) => (
                   <option key={company.id} value={company.id}>
-                    {company.trade_name} ({company.ruc})
+                    {company.trade_name}
                   </option>
                 ))}
               </select>

@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
@@ -31,6 +31,7 @@ from solia.domain.models import (
     ReceiptTotals,
 )
 from solia.domain.state_machine import ReceiptStatus
+from solia.domain.text import matches_diacritic_insensitive
 from solia.infrastructure.persistence.orm_models import (
     CompanyORM,
     DocumentSeriesORM,
@@ -426,19 +427,21 @@ class SqlAlchemyProductRepository:
             return _product_orm_to_domain(row) if row is not None else None
 
     def search_products(self, company_id: UUID, query: str) -> list[Product]:
-        pattern = f"%{query.strip().lower()}%"
         with self._session_factory() as session:
             stmt = (
                 select(ProductORM)
                 .where(
                     ProductORM.company_id == company_id,
                     ProductORM.is_active.is_(True),
-                    func.lower(ProductORM.canonical_name).like(pattern),
                 )
                 .order_by(ProductORM.canonical_name.asc())
             )
             rows = session.execute(stmt).scalars().all()
-            return [_product_orm_to_domain(row) for row in rows]
+            return [
+                _product_orm_to_domain(row)
+                for row in rows
+                if matches_diacritic_insensitive(query, row.canonical_name, row.category)
+            ]
 
     def list_active_products(self, company_id: UUID) -> list[Product]:
         with self._session_factory() as session:

@@ -33,6 +33,7 @@ from solia.domain.models import (
 )
 from solia.domain.state_machine import ReceiptStatus
 from solia.domain.tax_engine import calculate_receipt_totals
+from solia.domain.text import normalize_upper
 
 _XML_CONTENT_TYPE = "application/xml"
 
@@ -112,6 +113,10 @@ class EmitPersistedReceiptUseCase:
         if company is None or not company.is_active:
             raise ResourceNotFoundError(f"Active company {company_id} not found.")
 
+        normalized_customer = replace(
+            customer,
+            legal_name=normalize_upper(customer.legal_name),
+        )
         catalog_company_id = company.effective_catalog_company_id
         warnings: list[PriceWarning] = []
         domain_inputs: list[LineItemInput] = []
@@ -120,7 +125,7 @@ class EmitPersistedReceiptUseCase:
         for req in items:
             domain_inputs.append(
                 LineItemInput(
-                    description=req.description,
+                    description=normalize_upper(req.description),
                     quantity=req.quantity,
                     unit_price=req.unit_price,
                     igv_included=req.igv_included,
@@ -156,7 +161,7 @@ class EmitPersistedReceiptUseCase:
             issue_date=effective_date,
             issue_time=effective_time,
             company=company.profile,
-            customer=customer,
+            customer=normalized_customer,
             totals=totals,
             status=ReceiptStatus.DRAFT,
         )

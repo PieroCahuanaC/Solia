@@ -11,6 +11,7 @@ import {
   parseQuantityMilli,
   parseToCents,
 } from "../lib/money";
+import { normalizeSearchText, toUpperSpanish } from "../lib/text";
 import type {
   Company,
   CustomerIdType,
@@ -19,6 +20,7 @@ import type {
   Product,
   Receipt,
 } from "../types/api";
+import { ProductPickerModal } from "./ProductPickerModal";
 import { ShareActions } from "./ShareActions";
 
 interface SpeechRecognitionAlternativeLike {
@@ -119,6 +121,7 @@ export function EmitView({
   const [lookingUpCustomer, setLookingUpCustomer] = useState(false);
   const [lookupHint, setLookupHint] = useState<string | null>(null);
   const [lines, setLines] = useState<EditableLine[]>([makeLine()]);
+  const [pickerLineIndex, setPickerLineIndex] = useState<number | null>(null);
   const [comboTarget, setComboTarget] = useState("");
   const [clarificationQuestion, setClarificationQuestion] = useState<string | null>(null);
   const [draftPhone, setDraftPhone] = useState("");
@@ -136,7 +139,10 @@ export function EmitView({
   );
 
   const productByName = useMemo(
-    () => new Map(products.map((product) => [product.canonical_name.toLowerCase(), product])),
+    () =>
+      new Map(
+        products.map((product) => [normalizeSearchText(product.canonical_name), product])
+      ),
     [products]
   );
 
@@ -357,20 +363,21 @@ export function EmitView({
         if (i !== index) return line;
         const merged = { ...line, ...patch };
 
-        // Auto-link canonical catalog product when description matches exactly
+        // Auto-link canonical catalog product when description matches (accent-insensitive)
         if (patch.description !== undefined) {
-          const matched = productByName.get(patch.description.trim().toLowerCase());
+          const normalizedDesc = normalizeSearchText(patch.description);
+          const matched = productByName.get(normalizedDesc);
           if (matched) {
             merged.productId = matched.id;
             merged.minPrice = matched.min_price;
-            if (!line.unitPrice.trim()) {
+            if (!line.unitPrice.trim() && patch.unitPrice === undefined) {
               merged.unitPrice = matched.suggested_price;
             }
           } else if (line.productId) {
             const currentProd = productById.get(line.productId);
             if (
               currentProd &&
-              currentProd.canonical_name.toLowerCase() !== patch.description.trim().toLowerCase()
+              normalizeSearchText(currentProd.canonical_name) !== normalizedDesc
             ) {
               merged.productId = null;
               merged.minPrice = null;
@@ -406,7 +413,7 @@ export function EmitView({
 
     const validItems: EmitLineItemPayload[] = [];
     for (const line of lines) {
-      const desc = line.description.trim();
+      const desc = toUpperSpanish(line.description);
       const qtyMilli = parseQuantityMilli(line.quantity);
       const priceCents = parseToCents(line.unitPrice);
       if (!desc || qtyMilli === null || priceCents === null || priceCents <= 0) {
@@ -424,7 +431,7 @@ export function EmitView({
     }
 
     const cleanId = customerIdNumber.replace(/\D/g, "");
-    const cleanName = customerName.trim();
+    const cleanName = toUpperSpanish(customerName);
 
     let finalIdType: CustomerIdType = customerIdType;
     let finalIdNumber = cleanId;
@@ -665,6 +672,7 @@ export function EmitView({
                 type="text"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
+                onBlur={() => setCustomerName((prev) => prev.toUpperCase())}
                 placeholder={
                   docType === "01"
                     ? "Razón social"
@@ -672,7 +680,7 @@ export function EmitView({
                       ? "Nombre completo"
                       : "CLIENTE VARIOS"
                 }
-                className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm outline-none focus:border-[#111111] focus:bg-white"
+                className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
               />
             </div>
 
@@ -701,12 +709,6 @@ export function EmitView({
             </button>
           </div>
 
-          <datalist id="solia-catalog-options">
-            {products.map((product) => (
-              <option key={product.id} value={product.canonical_name} />
-            ))}
-          </datalist>
-
           <div className="divide-y divide-[#E5E5E5]">
             {lines.map((line, index) => {
               const belowMin = isLineBelowMinPrice(line);
@@ -715,13 +717,25 @@ export function EmitView({
                   <div className="flex items-start gap-2">
                     <input
                       type="text"
-                      list="solia-catalog-options"
+                      autoComplete="off"
                       aria-label={`Descripción ítem ${index + 1}`}
                       value={line.description}
                       onChange={(e) => updateLine(index, { description: e.target.value })}
+                      onBlur={() =>
+                        updateLine(index, { description: line.description.toUpperCase() })
+                      }
                       placeholder="Descripción del producto"
-                      className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm outline-none focus:border-[#111111] focus:bg-white"
+                      className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
                     />
+                    <button
+                      type="button"
+                      aria-label={`Buscar producto ítem ${index + 1}`}
+                      onClick={() => setPickerLineIndex(index)}
+                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E5E5] bg-white px-2.5 text-xs font-medium text-[#111111] hover:border-[#111111] hover:bg-[#F7F7F5]"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      <span>Catálogo</span>
+                    </button>
                     {lines.length > 1 && (
                       <button
                         type="button"
@@ -855,6 +869,34 @@ export function EmitView({
             </button>
           </div>
         </div>
+
+        <ProductPickerModal
+          isOpen={pickerLineIndex !== null}
+          products={products}
+          initialQuery={pickerLineIndex !== null ? (lines[pickerLineIndex]?.description ?? "") : ""}
+          onSelectProduct={(product) => {
+            if (pickerLineIndex !== null) {
+              updateLine(pickerLineIndex, {
+                description: toUpperSpanish(product.canonical_name),
+                productId: product.id,
+                minPrice: product.min_price,
+                unitPrice: product.suggested_price,
+              });
+            }
+            setPickerLineIndex(null);
+          }}
+          onSelectFreeText={(description) => {
+            if (pickerLineIndex !== null) {
+              updateLine(pickerLineIndex, {
+                description: toUpperSpanish(description),
+                productId: null,
+                minPrice: null,
+              });
+            }
+            setPickerLineIndex(null);
+          }}
+          onClose={() => setPickerLineIndex(null)}
+        />
       </div>
     );
   }

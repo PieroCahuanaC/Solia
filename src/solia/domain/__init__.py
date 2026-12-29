@@ -43,6 +43,11 @@ from solia.domain.state_machine import (
     transition_status,
 )
 from solia.domain.tax_engine import DEFAULT_IGV_RATE, calculate_receipt_totals
+from solia.domain.text import (
+    fold_diacritics,
+    matches_diacritic_insensitive,
+    normalize_upper,
+)
 
 __all__ = [
     "ALLOWED_TRANSITIONS",
@@ -82,6 +87,9 @@ __all__ = [
     "create_cancellation_credit_note",
     "ensure_pdf_generation_allowed",
     "evaluate_sale_price",
+    "fold_diacritics",
+    "matches_diacritic_insensitive",
+    "normalize_upper",
     "peru_current_time",
     "peru_now",
     "peru_today",

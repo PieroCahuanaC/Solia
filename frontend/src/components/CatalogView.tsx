@@ -3,6 +3,7 @@ import { type FormEvent, useMemo, useState } from "react";
 
 import type { SoliaApiClient } from "../lib/api";
 import { centsToDecimalString, formatDecimalString, parseToCents } from "../lib/money";
+import { matchesAccentInsensitive, toUpperSpanish } from "../lib/text";
 import type { Product } from "../types/api";
 import { ListSkeleton } from "./ListSkeleton";
 
@@ -32,15 +33,11 @@ export function CatalogView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
-      (p) =>
-        p.canonical_name.toLowerCase().includes(q) ||
-        (p.category && p.category.toLowerCase().includes(q))
-    );
-  }, [products, query]);
+  const filtered = useMemo(
+    () =>
+      products.filter((p) => matchesAccentInsensitive(query, p.canonical_name, p.category)),
+    [products, query]
+  );
 
   function openNewForm() {
     setError(null);
@@ -64,7 +61,7 @@ export function CatalogView({
     event.preventDefault();
     setError(null);
 
-    const cleanName = name.trim();
+    const cleanName = toUpperSpanish(name);
     const suggestedCents = parseToCents(suggestedPrice);
     if (!cleanName || suggestedCents === null || suggestedCents <= 0) {
       setError("Ingresa un nombre y precio sugerido válido.");
@@ -150,8 +147,9 @@ export function CatalogView({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => setName((prev) => prev.toUpperCase())}
               placeholder="Ej: CÓMODA DE MELAMINA 1.20M"
-              className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm outline-none focus:border-[#111111] focus:bg-white"
+              className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
             />
           </div>
 

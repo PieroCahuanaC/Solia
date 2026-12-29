@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from solia.application.ports.persistence import CompanyRepositoryPort, ProductRepositoryPort
 from solia.domain.catalog import PriceWarning, Product, evaluate_sale_price
 from solia.domain.exceptions import ResourceNotFoundError
+from solia.domain.text import normalize_upper
 
 
 class ProductCatalogUseCase:
@@ -47,7 +48,7 @@ class ProductCatalogUseCase:
         product = Product(
             id=uuid4(),
             company_id=effective_company_id,
-            canonical_name=canonical_name.strip(),
+            canonical_name=normalize_upper(canonical_name),
             category=category.strip() if category is not None else None,
             suggested_price=suggested_price,
             min_price=min_price,
@@ -70,7 +71,7 @@ class ProductCatalogUseCase:
         updated = Product(
             id=product_id,
             company_id=effective_company_id,
-            canonical_name=canonical_name.strip(),
+            canonical_name=normalize_upper(canonical_name),
             category=category.strip() if category is not None else None,
             suggested_price=suggested_price,
             min_price=min_price,
