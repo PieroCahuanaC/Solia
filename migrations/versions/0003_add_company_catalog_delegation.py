@@ -1,6 +1,6 @@
 """Add nullable companies.catalog_company_id for shared multi-RUC product catalog delegation.
 
-Revision ID: 0003_add_company_catalog_delegation
+Revision ID: 0003_catalog_delegation
 Revises: 0002_enable_rls_lockdown
 Create Date: 2026-12-29
 """
@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0003_add_company_catalog_delegation"
+revision: str = "0003_catalog_delegation"
 down_revision: str | None = "0002_enable_rls_lockdown"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
