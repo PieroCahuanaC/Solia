@@ -123,7 +123,7 @@ def build_production_container(settings: AppSettings | None = None) -> AppContai
     reconcile_uc = ReconcileReceiptUseCase(sunat_gateway)
 
     company_uc = CompanyManagementUseCase(company_repo, secret_cipher)
-    catalog_uc = ProductCatalogUseCase(product_repo)
+    catalog_uc = ProductCatalogUseCase(product_repo, company_repo=company_repo)
     emit_uc = EmitPersistedReceiptUseCase(
         company_repo=company_repo,
         receipt_repo=receipt_repo,

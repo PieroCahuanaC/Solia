@@ -15,7 +15,11 @@ from solia.application.ports.persistence import (
     SeriesRecord,
 )
 from solia.domain.catalog import Product
-from solia.domain.exceptions import DuplicateResourceError, ResourceNotFoundError
+from solia.domain.exceptions import (
+    DomainValidationError,
+    DuplicateResourceError,
+    ResourceNotFoundError,
+)
 from solia.domain.models import (
     CalculatedLineItem,
     CompanyProfile,
@@ -73,6 +77,7 @@ def _company_orm_to_record(row: CompanyORM) -> CompanyRecord:
         pfx_encrypted=row.pfx_encrypted,
         pfx_password_encrypted=row.pfx_password_encrypted,
         is_active=row.is_active,
+        catalog_company_id=row.catalog_company_id,
     )
 
 
@@ -186,9 +191,36 @@ class SqlAlchemyCompanyRepository:
     def __init__(self, session_factory: sessionmaker[Session]) -> None:
         self._session_factory = session_factory
 
+    def _validate_catalog_delegation_target(
+        self,
+        session: Session,
+        company_id: UUID,
+        catalog_company_id: UUID | None,
+    ) -> None:
+        if catalog_company_id is None:
+            return
+        if catalog_company_id == company_id:
+            raise DomainValidationError("A company cannot delegate its catalog to itself.")
+
+        visited: set[UUID] = {company_id}
+        current_id: UUID | None = catalog_company_id
+        while current_id is not None:
+            if current_id in visited:
+                raise DomainValidationError(
+                    "Circular catalog delegation is not allowed."
+                )
+            visited.add(current_id)
+            target_row = session.get(CompanyORM, current_id)
+            if target_row is None:
+                raise ResourceNotFoundError(
+                    f"Catalog target company {catalog_company_id} not found."
+                )
+            current_id = target_row.catalog_company_id
+
     def create_company(self, record: CompanyRecord) -> CompanyRecord:
         row = CompanyORM(
             id=record.id,
+            catalog_company_id=record.catalog_company_id,
             ruc=record.profile.ruc,
             legal_name=record.profile.legal_name,
             trade_name=record.profile.trade_name,
@@ -207,6 +239,11 @@ class SqlAlchemyCompanyRepository:
         )
         try:
             with self._session_factory() as session, session.begin():
+                self._validate_catalog_delegation_target(
+                    session,
+                    record.id,
+                    record.catalog_company_id,
+                )
                 session.add(row)
                 session.flush()
                 return _company_orm_to_record(row)
@@ -214,6 +251,20 @@ class SqlAlchemyCompanyRepository:
             raise DuplicateResourceError(
                 f"Company with RUC {record.profile.ruc} already exists."
             ) from exc
+
+    def set_catalog_company(
+        self,
+        company_id: UUID,
+        catalog_company_id: UUID | None,
+    ) -> CompanyRecord:
+        with self._session_factory() as session, session.begin():
+            row = session.get(CompanyORM, company_id)
+            if row is None:
+                raise ResourceNotFoundError(f"Company {company_id} not found.")
+            self._validate_catalog_delegation_target(session, company_id, catalog_company_id)
+            row.catalog_company_id = catalog_company_id
+            session.flush()
+            return _company_orm_to_record(row)
 
     def update_company_credentials(
         self,

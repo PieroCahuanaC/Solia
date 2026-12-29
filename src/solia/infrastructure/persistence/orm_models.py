@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -34,8 +35,20 @@ class CompanyORM(Base):
     """Multi-RUC taxpayer tenant with encrypted SUNAT SOL and PKCS#12 secrets."""
 
     __tablename__ = "companies"
+    __table_args__ = (
+        CheckConstraint(
+            "catalog_company_id IS NULL OR catalog_company_id <> id",
+            name="ck_companies_no_self_catalog_delegation",
+        ),
+        Index("ix_companies_catalog_company_id", "catalog_company_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    catalog_company_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("companies.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     ruc: Mapped[str] = mapped_column(String(11), nullable=False, unique=True)
     legal_name: Mapped[str] = mapped_column(String(200), nullable=False)
     trade_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -67,6 +80,11 @@ class CompanyORM(Base):
     receipts: Mapped[list["ReceiptORM"]] = relationship(
         back_populates="company", cascade="all, delete-orphan"
     )
+
+    @property
+    def effective_catalog_company_id(self) -> UUID:
+        """Return the owning company ID for product catalog reads and writes."""
+        return self.catalog_company_id or self.id
 
 
 class DocumentSeriesORM(Base):

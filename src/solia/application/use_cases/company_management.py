@@ -49,6 +49,7 @@ class CompanyManagementUseCase:
         pfx_password: str,
         sunat_env: str = "beta",
         initial_series: Sequence[tuple[DocumentType, str]] = DEFAULT_COMPANY_SERIES,
+        catalog_company_id: UUID | None = None,
     ) -> RegisterCompanyResult:
         """Encrypt SUNAT secrets at rest, persist company, and initialize document series."""
         if not sol_user.strip():
@@ -70,6 +71,7 @@ class CompanyManagementUseCase:
             pfx_encrypted=self._secret_cipher.encrypt_bytes(pfx_bytes),
             pfx_password_encrypted=self._secret_cipher.encrypt_text(pfx_password),
             is_active=True,
+            catalog_company_id=catalog_company_id,
         )
         persisted_company = self._company_repo.create_company(record)
 
@@ -120,6 +122,16 @@ class CompanyManagementUseCase:
             pfx_encrypted=self._secret_cipher.encrypt_bytes(pfx_bytes),
             pfx_password_encrypted=self._secret_cipher.encrypt_text(pfx_password),
         )
+
+    def set_catalog_company(
+        self,
+        company_id: UUID,
+        catalog_company_id: UUID | None,
+    ) -> CompanyRecord:
+        """Delegate a company's product catalog to another company (or clear with None)."""
+        if catalog_company_id is not None and catalog_company_id == company_id:
+            raise DomainValidationError("A company cannot delegate its catalog to itself.")
+        return self._company_repo.set_catalog_company(company_id, catalog_company_id)
 
     def list_active_companies(self) -> list[CompanyRecord]:
         """Return all active multi-RUC tenants."""

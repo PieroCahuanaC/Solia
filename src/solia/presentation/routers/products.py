@@ -16,9 +16,11 @@ from solia.presentation.schemas import (
 router = APIRouter(prefix="/api/v1/companies/{company_id}/products", tags=["Catalog"])
 
 
-def _ensure_company_exists(container: AppContainer, company_id: UUID) -> None:
-    if container.company_repo.get_company_by_id(company_id) is None:
+def _resolve_effective_catalog_company_id(container: AppContainer, company_id: UUID) -> UUID:
+    company = container.company_repo.get_company_by_id(company_id)
+    if company is None:
         raise ResourceNotFoundError(f"Company {company_id} not found.")
+    return company.effective_catalog_company_id
 
 
 @router.post(
@@ -32,10 +34,10 @@ def create_product(
     _user: AuthenticatedUser = Depends(get_current_user),
     container: AppContainer = Depends(get_container),
 ) -> ProductResponse:
-    """Create a canonical product with suggested_price and optional soft min_price."""
-    _ensure_company_exists(container, company_id)
+    """Create a canonical product in the company's effective (own or delegated) catalog."""
+    effective_company_id = _resolve_effective_catalog_company_id(container, company_id)
     product = container.catalog_uc.create_product(
-        company_id=company_id,
+        company_id=effective_company_id,
         canonical_name=body.canonical_name,
         suggested_price=body.suggested_price,
         category=body.category,
@@ -51,12 +53,12 @@ def list_or_search_products(
     _user: AuthenticatedUser = Depends(get_current_user),
     container: AppContainer = Depends(get_container),
 ) -> list[ProductResponse]:
-    """List active catalog products for a company, or search when ``q`` is provided."""
-    _ensure_company_exists(container, company_id)
+    """List or search active catalog products in the company's effective catalog."""
+    effective_company_id = _resolve_effective_catalog_company_id(container, company_id)
     if q is not None and q.strip():
-        products = container.catalog_uc.search_products(company_id, q)
+        products = container.catalog_uc.search_products(effective_company_id, q)
     else:
-        products = container.catalog_uc.list_active_products(company_id)
+        products = container.catalog_uc.list_active_products(effective_company_id)
     return [ProductResponse.from_domain(p) for p in products]
 
 
@@ -68,9 +70,9 @@ def update_product(
     _user: AuthenticatedUser = Depends(get_current_user),
     container: AppContainer = Depends(get_container),
 ) -> ProductResponse:
-    """Update a canonical catalog product's name, category, prices, or active flag."""
-    _ensure_company_exists(container, company_id)
-    existing = container.product_repo.get_product_by_id(company_id, product_id)
+    """Update a canonical catalog product in the company's effective catalog."""
+    effective_company_id = _resolve_effective_catalog_company_id(container, company_id)
+    existing = container.product_repo.get_product_by_id(effective_company_id, product_id)
     if existing is None:
         raise ResourceNotFoundError(f"Product {product_id} not found for company {company_id}.")
 
@@ -80,7 +82,7 @@ def update_product(
         else (body.min_price if body.min_price is not None else existing.min_price)
     )
     updated = container.catalog_uc.update_product(
-        company_id=company_id,
+        company_id=effective_company_id,
         product_id=product_id,
         canonical_name=(
             body.canonical_name if body.canonical_name is not None else existing.canonical_name

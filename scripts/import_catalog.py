@@ -48,6 +48,8 @@ class CatalogImportSummary:
     updated: int
     skipped: int
     dry_run: bool
+    delegated_to_ruc: str | None = None
+    delegated_to_trade_name: str | None = None
 
 
 def _normalize_name(name: str) -> str:
@@ -158,12 +160,21 @@ def import_catalog(
     update_existing: bool = False,
     dry_run: bool = False,
 ) -> CatalogImportSummary:
-    """Import canonical products into a tenant RUC idempotently."""
+    """Import canonical products into a tenant RUC's effective (own or delegated) catalog."""
     company = company_repo.get_company_by_ruc(ruc.strip())
     if company is None:
         raise ResourceNotFoundError(f"Company with RUC {ruc} not found.")
 
-    existing_products = catalog_uc.list_active_products(company.id)
+    effective_company_id = company.effective_catalog_company_id
+    delegated_to_ruc: str | None = None
+    delegated_to_trade_name: str | None = None
+    if effective_company_id != company.id:
+        owner = company_repo.get_company_by_id(effective_company_id)
+        if owner is not None:
+            delegated_to_ruc = owner.profile.ruc
+            delegated_to_trade_name = owner.profile.trade_name
+
+    existing_products = catalog_uc.list_active_products(effective_company_id)
     existing_by_norm = {_normalize_name(p.canonical_name): p for p in existing_products}
 
     created = 0
@@ -177,7 +188,7 @@ def import_catalog(
             if update_existing:
                 if not dry_run:
                     catalog_uc.update_product(
-                        company_id=company.id,
+                        company_id=effective_company_id,
                         product_id=existing.id,
                         canonical_name=existing.canonical_name,
                         category=row.category,
@@ -191,7 +202,7 @@ def import_catalog(
         else:
             if not dry_run:
                 created_product = catalog_uc.create_product(
-                    company_id=company.id,
+                    company_id=effective_company_id,
                     canonical_name=row.canonical_name,
                     category=row.category,
                     suggested_price=row.suggested_price,
@@ -205,6 +216,8 @@ def import_catalog(
         updated=updated,
         skipped=skipped,
         dry_run=dry_run,
+        delegated_to_ruc=delegated_to_ruc,
+        delegated_to_trade_name=delegated_to_trade_name,
     )
 
 
@@ -248,7 +261,7 @@ def main(argv: list[str] | None = None) -> None:
     session_factory = create_session_factory(engine)
     company_repo = SqlAlchemyCompanyRepository(session_factory)
     product_repo = SqlAlchemyProductRepository(session_factory)
-    catalog_uc = ProductCatalogUseCase(product_repo)
+    catalog_uc = ProductCatalogUseCase(product_repo, company_repo=company_repo)
 
     try:
         summary = import_catalog(
@@ -264,6 +277,12 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         engine.dispose()
 
+    if summary.delegated_to_ruc is not None:
+        print(
+            f"NOTICE: RUC {args.ruc.strip()} delegates its catalog to RUC "
+            f"{summary.delegated_to_ruc} ('{summary.delegated_to_trade_name}'). "
+            "Changes apply to the shared catalog."
+        )
     prefix = "[DRY RUN] " if summary.dry_run else ""
     print(
         f"{prefix}Catalog import summary for RUC {args.ruc.strip()}: "

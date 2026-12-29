@@ -57,6 +57,7 @@ def register_company(
         pfx_bytes=pfx_bytes,
         pfx_password=body.pfx_password,
         sunat_env=body.sunat_env,
+        catalog_company_id=body.catalog_company_id,
     )
     return RegisterCompanyResponse(
         company=CompanyResponse.from_record(result.company),

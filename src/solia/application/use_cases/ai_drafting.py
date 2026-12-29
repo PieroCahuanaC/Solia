@@ -54,7 +54,7 @@ class DraftReceiptFromTextUseCase:
         if company is None or not company.is_active:
             raise ResourceNotFoundError(f"Active company {company_id} not found.")
 
-        catalog = self._product_repo.list_active_products(company_id)
+        catalog = self._product_repo.list_active_products(company.effective_catalog_company_id)
         catalog_by_id = {product.id: product for product in catalog}
 
         raw_intent = self._ai_drafter.extract_draft(clean_prompt, catalog)

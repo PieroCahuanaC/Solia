@@ -60,6 +60,7 @@ class RegisterCompanyRequest(BaseModel):
     sol_password: str = Field(..., min_length=1)
     pfx_base64: str = Field(..., min_length=1)
     pfx_password: str = Field(default="")
+    catalog_company_id: UUID | None = None
 
 
 class SeriesResponse(BaseModel):
@@ -102,6 +103,7 @@ class CompanyResponse(BaseModel):
     sunat_env: str
     sol_user: str
     is_active: bool
+    catalog_company_id: UUID | None = None
 
     @classmethod
     def from_record(cls, record: CompanyRecord) -> "CompanyResponse":
@@ -119,6 +121,7 @@ class CompanyResponse(BaseModel):
             sunat_env=record.sunat_env,
             sol_user=record.sol_user,
             is_active=record.is_active,
+            catalog_company_id=record.catalog_company_id,
         )
 
 

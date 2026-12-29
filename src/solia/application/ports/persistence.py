@@ -6,6 +6,7 @@ from typing import Protocol
 from uuid import UUID
 
 from solia.domain.catalog import Product
+from solia.domain.exceptions import DomainValidationError
 from solia.domain.models import CompanyProfile, CustomerIdType, DocumentType, Receipt
 from solia.domain.state_machine import ReceiptStatus
 
@@ -22,6 +23,16 @@ class CompanyRecord:
     pfx_encrypted: bytes
     pfx_password_encrypted: str
     is_active: bool = True
+    catalog_company_id: UUID | None = None
+
+    def __post_init__(self) -> None:
+        if self.catalog_company_id is not None and self.catalog_company_id == self.id:
+            raise DomainValidationError("A company cannot delegate its catalog to itself.")
+
+    @property
+    def effective_catalog_company_id(self) -> UUID:
+        """Return the delegated catalog owner company ID, falling back to this company's ID."""
+        return self.catalog_company_id or self.id
 
 
 @dataclass(frozen=True)
@@ -68,6 +79,14 @@ class CompanyRepositoryPort(Protocol):
         pfx_password_encrypted: str,
     ) -> CompanyRecord:
         """Rotate encrypted SUNAT SOL credentials, PKCS#12 certificate, and target environment."""
+        ...
+
+    def set_catalog_company(
+        self,
+        company_id: UUID,
+        catalog_company_id: UUID | None,
+    ) -> CompanyRecord:
+        """Assign or clear shared catalog delegation for a company, preventing circular links."""
         ...
 
     def get_company_by_id(self, company_id: UUID) -> CompanyRecord | None:

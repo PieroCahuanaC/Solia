@@ -212,7 +212,7 @@ def api_ctx() -> Iterator[ApiTestContext]:
         file_storage=storage,
         pdf_generator=pdf_generator,
         company_uc=CompanyManagementUseCase(company_repo, cipher),
-        catalog_uc=ProductCatalogUseCase(product_repo),
+        catalog_uc=ProductCatalogUseCase(product_repo, company_repo=company_repo),
         emit_uc=EmitPersistedReceiptUseCase(
             company_repo, receipt_repo, product_repo, cipher, storage, issue_uc
         ),

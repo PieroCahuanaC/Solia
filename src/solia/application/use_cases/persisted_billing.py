@@ -112,6 +112,7 @@ class EmitPersistedReceiptUseCase:
         if company is None or not company.is_active:
             raise ResourceNotFoundError(f"Active company {company_id} not found.")
 
+        catalog_company_id = company.effective_catalog_company_id
         warnings: list[PriceWarning] = []
         domain_inputs: list[LineItemInput] = []
         product_ids: list[UUID | None] = []
@@ -128,11 +129,17 @@ class EmitPersistedReceiptUseCase:
             )
             product_ids.append(req.product_id)
             if req.product_id is not None:
-                catalog_item = self._product_repo.get_product_by_id(company_id, req.product_id)
-                if catalog_item is not None:
-                    warning = evaluate_sale_price(catalog_item, req.unit_price)
-                    if warning is not None:
-                        warnings.append(warning)
+                catalog_item = self._product_repo.get_product_by_id(
+                    catalog_company_id,
+                    req.product_id,
+                )
+                if catalog_item is None:
+                    raise DomainValidationError(
+                        f"Product {req.product_id} does not belong to this company's catalog."
+                    )
+                warning = evaluate_sale_price(catalog_item, req.unit_price)
+                if warning is not None:
+                    warnings.append(warning)
 
         totals = calculate_receipt_totals(domain_inputs)
 
