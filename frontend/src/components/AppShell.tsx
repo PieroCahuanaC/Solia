@@ -30,9 +30,13 @@ export function AppShell({
   onSignOut,
   children,
 }: AppShellProps) {
+  const selectedCompany =
+    companies.find((company) => company.id === selectedCompanyId) ?? null;
+  const isBetaMode = selectedCompany?.sunat_env?.toLowerCase() === "beta";
+
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#111111]">
-      {/* Slim top bar */}
+      {/* Slim top bar + sticky Beta mode banner */}
       <header className="sticky top-0 z-20 border-b border-[#E5E5E5] bg-white">
         <div className="mx-auto flex h-14 max-w-lg items-center justify-between gap-3 px-4 sm:max-w-2xl">
           <div className="flex min-w-0 items-center gap-2">
@@ -85,6 +89,16 @@ export function AppShell({
             </button>
           </div>
         </div>
+
+        {isBetaMode && (
+          <div
+            role="status"
+            className="border-t border-[#FCD34D] bg-[#FEF3C7] px-4 py-2 text-center text-xs font-medium text-[#78350F]"
+          >
+            MODO PRUEBA — Los comprobantes emitidos aquí van a SUNAT Beta y NO tienen validez
+            tributaria.
+          </div>
+        )}
       </header>
 
       {/* Main single-column content */}
