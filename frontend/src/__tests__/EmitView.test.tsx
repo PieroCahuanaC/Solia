@@ -8,6 +8,7 @@ import {
   extractFilenameFromDisposition,
   type SoliaApiClient,
 } from "../lib/api";
+import { clearPdfBlobCache } from "../lib/pdfShare";
 import type { Company, DocumentSeries, Product, Receipt } from "../types/api";
 
 const mockCompany: Company = {
@@ -124,7 +125,8 @@ function makeFakeApi(): SoliaApiClient {
 }
 
 describe("EmitView direct emission flow", () => {
-  it("opens directly into the Boleta/Factura form (no AI home or Volver), shows non-blocking Bajo mínimo badge, and unlocks PDF + WhatsApp after ACCEPTED", async () => {
+  it("opens directly into the Boleta/Factura form (no AI home or Volver), shows non-blocking Bajo mínimo badge, and unlocks PDF sharing after ACCEPTED", async () => {
+    clearPdfBlobCache();
     const user = userEvent.setup();
     const api = makeFakeApi();
     const onReceiptIssued = vi.fn();
@@ -169,13 +171,13 @@ describe("EmitView direct emission flow", () => {
     });
     expect(onReceiptIssued).toHaveBeenCalledWith(mockAcceptedReceipt);
 
-    // Issued success screen exposes A4 PDF download and 1-tap WhatsApp share
+    // Issued success screen exposes direct PDF sharing and PDF download
     expect(await screen.findByText("B001-1")).toBeInTheDocument();
-    const downloadBtn = screen.getByRole("button", { name: /Descargar PDF/i });
+    const downloadBtn = screen.getByRole("button", { name: "Descargar PDF" });
     expect(downloadBtn).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Enviar por WhatsApp/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Compartir PDF" })).toBeInTheDocument();
 
-    // Clicking Descargar PDF uses <a download="Boleta-20000000001-B001-1.pdf">
+    // Clicking Descargar PDF uses <a download="Boleta-B001-1.pdf">
     const originalCreateObjectURL = URL.createObjectURL;
     const originalRevokeObjectURL = URL.revokeObjectURL;
     URL.createObjectURL = vi.fn().mockReturnValue("blob:http://localhost/test-pdf");
@@ -194,7 +196,7 @@ describe("EmitView direct emission flow", () => {
       await waitFor(() => {
         expect(api.downloadReceiptPdf).toHaveBeenCalledWith("rec-1");
       });
-      expect(anchor.download).toBe("Boleta-20000000001-B001-1.pdf");
+      expect(anchor.download).toBe("Boleta-B001-1.pdf");
       expect(clickSpy).toHaveBeenCalledTimes(1);
     } finally {
       createElementSpy.mockRestore();
