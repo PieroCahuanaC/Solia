@@ -18,8 +18,8 @@ router = APIRouter(prefix="/api/v1/companies/{company_id}/products", tags=["Cata
 
 def _resolve_effective_catalog_company_id(container: AppContainer, company_id: UUID) -> UUID:
     company = container.company_repo.get_company_by_id(company_id)
-    if company is None:
-        raise ResourceNotFoundError(f"Company {company_id} not found.")
+    if company is None or not company.is_active:
+        raise ResourceNotFoundError(f"Active company {company_id} not found.")
     return company.effective_catalog_company_id
 
 

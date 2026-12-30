@@ -599,3 +599,96 @@ def test_timeout_blocks_pdf_until_reconciliation_succeeds(api_ctx: ApiTestContex
     recovered_cdr = client.get(f"/api/v1/receipts/{receipt_id}/cdr", headers=headers)
     assert recovered_cdr.status_code == 200
     assert recovered_cdr.content == b"<ApplicationResponse>CDR-RECOVERED</ApplicationResponse>"
+
+
+def test_inactive_beta_company_is_hidden_and_blocked_across_endpoints(
+    api_ctx: ApiTestContext,
+) -> None:
+    from uuid import UUID
+
+    client = api_ctx.client
+    headers = api_ctx.auth_headers
+
+    prod_hyca = {
+        **_register_company_payload(ruc="20601111111"),
+        "trade_name": "INVERSIONES HYCA",
+        "sunat_env": "prod",
+    }
+    prod_piero = {
+        **_register_company_payload(ruc="20602222222"),
+        "trade_name": "INVERSIONES PIERO H & C E.I.R.L.",
+        "sunat_env": "prod",
+    }
+    beta_demo = {
+        **_register_company_payload(ruc="20000000001"),
+        "trade_name": "COMERCIAL PIERO (BETA)",
+        "sunat_env": "beta",
+    }
+
+    hyca_id = client.post("/api/v1/companies", json=prod_hyca, headers=headers).json()["company"][
+        "id"
+    ]
+    piero_id = client.post("/api/v1/companies", json=prod_piero, headers=headers).json()["company"][
+        "id"
+    ]
+    beta_id = client.post("/api/v1/companies", json=beta_demo, headers=headers).json()["company"][
+        "id"
+    ]
+
+    # Deactivate Beta company cleanly (reversible)
+    api_ctx.container.company_uc.set_company_active(UUID(beta_id), False)
+
+    # 1. GET /api/v1/companies exposes ONLY the 2 active production companies
+    listed = client.get("/api/v1/companies", headers=headers)
+    assert listed.status_code == 200
+    listed_ids = {row["id"] for row in listed.json()}
+    assert listed_ids == {hyca_id, piero_id}
+    assert beta_id not in listed_ids
+
+    # 2. All operations against the deactivated Beta company return 404
+    emit_payload = {
+        "document_type": "03",
+        "series": "B001",
+        "customer": {"id_type": "-", "id_number": "-", "legal_name": "CLIENTE VARIOS"},
+        "items": [{"description": "SILLA", "quantity": "1", "unit_price": "50.00"}],
+    }
+    assert (
+        client.post(
+            f"/api/v1/companies/{beta_id}/receipts", json=emit_payload, headers=headers
+        ).status_code
+        == 404
+    )
+    assert client.get(f"/api/v1/companies/{beta_id}/series", headers=headers).status_code == 404
+    assert client.get(f"/api/v1/companies/{beta_id}/products", headers=headers).status_code == 404
+    assert (
+        client.post(
+            f"/api/v1/companies/{beta_id}/products",
+            json={"canonical_name": "SILLA", "suggested_price": "50.00"},
+            headers=headers,
+        ).status_code
+        == 404
+    )
+    assert client.get(f"/api/v1/companies/{beta_id}/receipts", headers=headers).status_code == 404
+    assert (
+        client.get(f"/api/v1/companies/{beta_id}/identity/1/45678912", headers=headers).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/v1/companies/{beta_id}/draft-from-text",
+            json={"text": "boleta 1 silla a 50"},
+            headers=headers,
+        ).status_code
+        == 404
+    )
+
+    # 3. Active production company still emits cleanly
+    prod_emit = client.post(
+        f"/api/v1/companies/{hyca_id}/receipts", json=emit_payload, headers=headers
+    )
+    assert prod_emit.status_code == 201
+
+    # 4. Reactivating Beta restores it cleanly without data loss
+    api_ctx.container.company_uc.set_company_active(UUID(beta_id), True)
+    listed_again = client.get("/api/v1/companies", headers=headers)
+    assert {row["id"] for row in listed_again.json()} == {hyca_id, piero_id, beta_id}

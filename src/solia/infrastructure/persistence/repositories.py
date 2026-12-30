@@ -267,6 +267,15 @@ class SqlAlchemyCompanyRepository:
             session.flush()
             return _company_orm_to_record(row)
 
+    def set_company_active(self, company_id: UUID, is_active: bool) -> CompanyRecord:
+        with self._session_factory() as session, session.begin():
+            row = session.get(CompanyORM, company_id)
+            if row is None:
+                raise ResourceNotFoundError(f"Company {company_id} not found.")
+            row.is_active = is_active
+            session.flush()
+            return _company_orm_to_record(row)
+
     def update_company_credentials(
         self,
         company_id: UUID,

@@ -133,6 +133,10 @@ class CompanyManagementUseCase:
             raise DomainValidationError("A company cannot delegate its catalog to itself.")
         return self._company_repo.set_catalog_company(company_id, catalog_company_id)
 
+    def set_company_active(self, company_id: UUID, is_active: bool) -> CompanyRecord:
+        """Enable or disable a company cleanly (e.g., hiding Beta in production)."""
+        return self._company_repo.set_company_active(company_id, is_active)
+
     def list_active_companies(self) -> list[CompanyRecord]:
         """Return all active multi-RUC tenants."""
         return self._company_repo.list_active_companies()

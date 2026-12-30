@@ -354,8 +354,8 @@ class ReconcilePersistedReceiptUseCase:
             raise ResourceNotFoundError(f"Receipt {receipt_id} not found.")
 
         company = self._company_repo.get_company_by_id(record.company_id)
-        if company is None:
-            raise ResourceNotFoundError(f"Company {record.company_id} not found.")
+        if company is None or not company.is_active:
+            raise ResourceNotFoundError(f"Active company {record.company_id} not found.")
 
         sol_password = self._secret_cipher.decrypt_text(company.sol_password_encrypted)
         reconcile_result = self._reconcile_receipt_use_case.execute(

@@ -26,8 +26,8 @@ class ProductCatalogUseCase:
         if self._company_repo is None:
             return company_id
         company = self._company_repo.get_company_by_id(company_id)
-        if company is None:
-            raise ResourceNotFoundError(f"Company {company_id} not found.")
+        if company is None or not company.is_active:
+            raise ResourceNotFoundError(f"Active company {company_id} not found.")
         return company.effective_catalog_company_id
 
     def get_product_by_id(self, company_id: UUID, product_id: UUID) -> Product | None:

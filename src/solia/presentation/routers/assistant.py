@@ -52,8 +52,9 @@ def lookup_customer_identity(
     container: AppContainer = Depends(get_container),
 ) -> IdentityLookupResponse:
     """Resolve Peruvian DNI ('1') or RUC ('6') via local cache first, then external API."""
-    if container.company_repo.get_company_by_id(company_id) is None:
-        raise ResourceNotFoundError(f"Company {company_id} not found.")
+    company = container.company_repo.get_company_by_id(company_id)
+    if company is None or not company.is_active:
+        raise ResourceNotFoundError(f"Active company {company_id} not found.")
 
     result = container.identity_lookup_uc.execute(
         company_id=company_id,

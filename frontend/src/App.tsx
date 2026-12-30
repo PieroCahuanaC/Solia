@@ -10,6 +10,11 @@ import { LoginView } from "./components/LoginView";
 import { ReceiptDetailView } from "./components/ReceiptDetailView";
 import { ServerStatusBanner } from "./components/ServerStatusBanner";
 import { createSoliaApiClient } from "./lib/api";
+import {
+  readStoredCompanyId,
+  saveStoredCompanyId,
+  syncSelectedCompanyId,
+} from "./lib/companySelection";
 import { isNetworkOrTransientError, toUserFriendlyErrorMessage } from "./lib/errors";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import {
@@ -32,7 +37,9 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<AppTab>("emit");
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(() =>
+    readStoredCompanyId()
+  );
   const [companiesLoadState, setCompaniesLoadState] = useState<CompaniesLoadState>("idle");
   const [companiesSlow, setCompaniesSlow] = useState(false);
   const [companiesError, setCompaniesError] = useState<string | null>(null);
@@ -136,9 +143,7 @@ export function App() {
       .then((list) => {
         if (controller.signal.aborted) return;
         setCompanies(list);
-        setSelectedCompanyId((prev) =>
-          prev && list.some((c) => c.id === prev) ? prev : (list[0]?.id ?? null)
-        );
+        setSelectedCompanyId((prev) => syncSelectedCompanyId(list, prev));
         setCompaniesLoadState("loaded");
         setCompaniesSlow(false);
         setBackendStatus("ready");
@@ -162,7 +167,8 @@ export function App() {
 
   // Load series, catalog, and receipt history whenever active RUC changes
   useEffect(() => {
-    if (!session || !selectedCompanyId) return;
+    if (!session || !selectedCompanyId || companiesLoadState !== "loaded") return;
+    if (!companies.some((c) => c.id === selectedCompanyId)) return;
     let cancelled = false;
     setLoadingTenantData(true);
     setTenantError(null);
@@ -191,7 +197,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [session, selectedCompanyId, api]);
+  }, [session, selectedCompanyId, companiesLoadState, companies, api]);
 
   async function handleLogin(email: string, password: string) {
     if (!supabase) {
@@ -255,7 +261,10 @@ export function App() {
       }}
       companies={companies}
       selectedCompanyId={selectedCompanyId}
-      onSelectCompany={(id) => setSelectedCompanyId(id)}
+      onSelectCompany={(id) => {
+        setSelectedCompanyId(id);
+        saveStoredCompanyId(id);
+      }}
       onSignOut={() => void handleSignOut()}
     >
       {isLoadingInitialCompanies ? (

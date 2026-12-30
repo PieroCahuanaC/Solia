@@ -89,6 +89,10 @@ class CompanyRepositoryPort(Protocol):
         """Assign or clear shared catalog delegation for a company, preventing circular links."""
         ...
 
+    def set_company_active(self, company_id: UUID, is_active: bool) -> CompanyRecord:
+        """Activate or deactivate a multi-RUC company cleanly without deleting its history."""
+        ...
+
     def get_company_by_id(self, company_id: UUID) -> CompanyRecord | None:
         """Fetch a tenant company by its UUID."""
         ...

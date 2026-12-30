@@ -83,7 +83,7 @@ def list_company_series(
 ) -> list[SeriesResponse]:
     """List configured document series and current correlatives for a company."""
     company = container.company_repo.get_company_by_id(company_id)
-    if company is None:
-        raise ResourceNotFoundError(f"Company {company_id} not found.")
+    if company is None or not company.is_active:
+        raise ResourceNotFoundError(f"Active company {company_id} not found.")
     series = container.company_repo.list_series(company_id)
     return [SeriesResponse.from_record(s) for s in series]

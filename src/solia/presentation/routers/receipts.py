@@ -81,8 +81,9 @@ def list_receipts(
     container: AppContainer = Depends(get_container),
 ) -> list[ReceiptResponse]:
     """List persisted receipt history for a company with optional filters."""
-    if container.company_repo.get_company_by_id(company_id) is None:
-        raise ResourceNotFoundError(f"Company {company_id} not found.")
+    company = container.company_repo.get_company_by_id(company_id)
+    if company is None or not company.is_active:
+        raise ResourceNotFoundError(f"Active company {company_id} not found.")
 
     records = container.receipt_repo.list_receipts(
         company_id=company_id,
