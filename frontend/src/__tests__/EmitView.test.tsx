@@ -100,41 +100,7 @@ function makeFakeApi(): SoliaApiClient {
     listProducts: vi.fn(),
     createProduct: vi.fn(),
     updateProduct: vi.fn(),
-    draftFromText: vi.fn().mockResolvedValue({
-      document_type: "03",
-      suggested_series: "B001",
-      customer: {
-        id_type: "1",
-        id_number: "45678912",
-        legal_name: "JUAN PÉREZ GARCÍA",
-        lookup_source: "local_cache",
-      },
-      items: [
-        {
-          description: "SILLA DE METAL",
-          quantity: "2",
-          unit_price: "45.00",
-          igv_included: true,
-          matched_product_id: "prod-chair",
-          suggested_new_product: false,
-          suggested_category: null,
-        },
-      ],
-      totals: {
-        currency: "PEN",
-        igv_rate: "0.18",
-        op_gravada: "76.27",
-        total_igv: "13.73",
-        payable_total: "90.00",
-        items: [],
-      },
-      price_warnings: [],
-      missing_fields: [],
-      needs_clarification: false,
-      clarification_question: null,
-      whatsapp_phone: "987654321",
-      ready_to_emit: true,
-    }),
+    draftFromText: vi.fn(),
     lookupIdentity: vi.fn(),
     emitReceipt: vi.fn().mockResolvedValue({
       receipt: mockAcceptedReceipt,
@@ -157,8 +123,8 @@ function makeFakeApi(): SoliaApiClient {
   };
 }
 
-describe("EmitView HITL flow", () => {
-  it("populates editable HITL draft from AI, shows non-blocking Bajo mínimo badge, and unlocks PDF + WhatsApp after ACCEPTED", async () => {
+describe("EmitView direct emission flow", () => {
+  it("opens directly into the Boleta/Factura form (no AI home or Volver), shows non-blocking Bajo mínimo badge, and unlocks PDF + WhatsApp after ACCEPTED", async () => {
     const user = userEvent.setup();
     const api = makeFakeApi();
     const onReceiptIssued = vi.fn();
@@ -173,17 +139,27 @@ describe("EmitView HITL flow", () => {
       />
     );
 
-    const textarea = screen.getByPlaceholderText(/Boleta por 1 cómoda/i);
-    await user.type(textarea, "Boleta DNI 45678912 por 2 sillas a 45 soles");
-    await user.click(screen.getByRole("button", { name: "Armar borrador" }));
+    // Renders direct Boleta/Factura form immediately with zero AI screen and zero "Volver" button
+    expect(screen.queryByRole("button", { name: /Armar borrador/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Nueva boleta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Volver/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Boleta" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Factura" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Limpiar/i })).toBeInTheDocument();
 
-    // HITL editable card populates with minimalist micro-labels and non-blocking Bajo mínimo badge
-    expect(await screen.findByText("Bajo mínimo")).toBeInTheDocument();
+    // Minimalist micro-labels are immediately visible
     expect(screen.getByText("Nombre / Razón social")).toBeInTheDocument();
     expect(screen.getByText("Cant.")).toBeInTheDocument();
     expect(screen.getByText("Precio unit. (S/)")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("JUAN PÉREZ GARCÍA")).toBeInTheDocument();
-    expect(screen.getByDisplayValue("SILLA DE METAL")).toBeInTheDocument();
+
+    // Type catalog product and negotiated price below min_price (45.00 < 48.00) -> soft badge
+    await user.type(screen.getByLabelText("Descripción ítem 1"), "SILLA DE METAL");
+    await user.clear(screen.getByLabelText("Cantidad ítem 1"));
+    await user.type(screen.getByLabelText("Cantidad ítem 1"), "2");
+    await user.clear(screen.getByLabelText("Precio S/ ítem 1"));
+    await user.type(screen.getByLabelText("Precio S/ ítem 1"), "45.00");
+
+    expect(await screen.findByText("Bajo mínimo")).toBeInTheDocument();
 
     // Soft warning must NOT block emission
     await user.click(screen.getByRole("button", { name: /Confirmar y emitir/i }));
@@ -241,7 +217,6 @@ describe("EmitView HITL flow", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: "Nueva boleta" }));
     await user.type(screen.getByLabelText("Descripción ítem 1"), "JUEGO DE SALA");
     await user.type(screen.getByLabelText("Precio S/ ítem 1"), "750.00");
 

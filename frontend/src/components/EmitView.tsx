@@ -1,7 +1,8 @@
-import { ArrowLeft, Mic, MicOff, Plus, Search, Trash2 } from "lucide-react";
+import { Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { SoliaApiClient } from "../lib/api";
+import { toUserFriendlyErrorMessage } from "../lib/errors";
 import {
   BOLETA_DNI_THRESHOLD_CENTS,
   centsToDecimalString,
@@ -23,46 +24,6 @@ import type {
 import { ProductPickerModal } from "./ProductPickerModal";
 import { ShareActions } from "./ShareActions";
 
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  readonly length: number;
-  [index: number]: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  readonly results: {
-    readonly length: number;
-    [index: number]: SpeechRecognitionResultLike;
-  };
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
-
-function getSpeechRecognitionConstructor(): SpeechRecognitionConstructor | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
 interface EditableLine {
   key: string;
   description: string;
@@ -81,7 +42,7 @@ interface EmitViewProps {
   onReceiptIssued: (receipt: Receipt) => void;
 }
 
-type Stage = "home" | "draft" | "success";
+type Stage = "form" | "success";
 
 function makeLine(overrides: Partial<EditableLine> = {}): EditableLine {
   return {
@@ -103,17 +64,9 @@ export function EmitView({
   products,
   onReceiptIssued,
 }: EmitViewProps) {
-  const [stage, setStage] = useState<Stage>("home");
+  const [stage, setStage] = useState<Stage>("form");
 
-  // Home AI prompt state
-  const [promptText, setPromptText] = useState("");
-  const [drafting, setDrafting] = useState(false);
-  const [homeError, setHomeError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const speechSupported = useMemo(() => getSpeechRecognitionConstructor() !== null, []);
-
-  // Draft HITL state
+  // Direct Boleta / Factura form state (defaults to Boleta 03)
   const [docType, setDocType] = useState<"01" | "03">("03");
   const [customerIdType, setCustomerIdType] = useState<CustomerIdType>("1");
   const [customerIdNumber, setCustomerIdNumber] = useState("");
@@ -123,10 +76,8 @@ export function EmitView({
   const [lines, setLines] = useState<EditableLine[]>([makeLine()]);
   const [pickerLineIndex, setPickerLineIndex] = useState<number | null>(null);
   const [comboTarget, setComboTarget] = useState("");
-  const [clarificationQuestion, setClarificationQuestion] = useState<string | null>(null);
-  const [draftPhone, setDraftPhone] = useState("");
   const [emitting, setEmitting] = useState(false);
-  const [draftError, setDraftError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Issued result state
   const [issuedReceipt, setIssuedReceipt] = useState<Receipt | null>(null);
@@ -157,16 +108,9 @@ export function EmitView({
     docType === "01" ||
     (docType === "03" && totals.payableTotalCents >= BOLETA_DNI_THRESHOLD_CENTS);
 
-  // Cleanup speech recognition on unmount
-  useEffect(() => {
-    return () => {
-      recognitionRef.current?.stop();
-    };
-  }, []);
-
   // Auto-lookup DNI (8 digits) or RUC (11 digits) when user finishes typing
   useEffect(() => {
-    if (stage !== "draft") {
+    if (stage !== "form") {
       return;
     }
     const digits = customerIdNumber.replace(/\D/g, "");
@@ -205,108 +149,6 @@ export function EmitView({
       setLookupHint("No se pudo consultar. Ingrésalo manualmente.");
     } finally {
       setLookingUpCustomer(false);
-    }
-  }
-
-  function toggleVoiceInput() {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-    const Ctor = getSpeechRecognitionConstructor();
-    if (!Ctor) {
-      return;
-    }
-    const recognition = new Ctor();
-    recognition.lang = "es-PE";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript ?? "";
-      if (transcript.trim()) {
-        setPromptText((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
-      }
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
-  }
-
-  function openManualDraft(type: "01" | "03") {
-    setHomeError(null);
-    setDraftError(null);
-    setClarificationQuestion(null);
-    setLookupHint(null);
-    lastLookedUpRef.current = "";
-    setDocType(type);
-    setCustomerIdType(type === "01" ? "6" : "1");
-    setCustomerIdNumber("");
-    setCustomerName("");
-    setLines([makeLine()]);
-    setComboTarget("");
-    setDraftPhone("");
-    setStage("draft");
-  }
-
-  async function handleAiDraft() {
-    const clean = promptText.trim();
-    if (!clean) {
-      return;
-    }
-    setHomeError(null);
-    setDraftError(null);
-    setDrafting(true);
-    try {
-      const preview = await api.draftFromText(company.id, clean);
-      setDocType(preview.document_type);
-      const nextIdType: CustomerIdType =
-        preview.document_type === "01"
-          ? "6"
-          : preview.customer.id_type === "6"
-            ? "6"
-            : "1";
-      setCustomerIdType(nextIdType);
-      setCustomerIdNumber(preview.customer.id_number === "-" ? "" : preview.customer.id_number);
-      setCustomerName(
-        preview.customer.lookup_source === "anonymous" ? "" : preview.customer.legal_name
-      );
-      lastLookedUpRef.current =
-        preview.customer.id_number && preview.customer.id_number !== "-"
-          ? `${company.id}:${nextIdType}:${preview.customer.id_number}`
-          : "";
-
-      const mappedLines: EditableLine[] =
-        preview.items.length > 0
-          ? preview.items.map((item) => {
-              const matched = item.matched_product_id
-                ? productById.get(item.matched_product_id)
-                : undefined;
-              return makeLine({
-                description: item.description,
-                quantity: item.quantity,
-                unitPrice: item.unit_price,
-                igvIncluded: item.igv_included,
-                productId: matched?.id ?? item.matched_product_id,
-                minPrice: matched?.min_price ?? null,
-              });
-            })
-          : [makeLine()];
-
-      setLines(mappedLines);
-      setComboTarget("");
-      setClarificationQuestion(
-        preview.needs_clarification ? preview.clarification_question : null
-      );
-      setDraftPhone(preview.whatsapp_phone ?? "");
-      setLookupHint(null);
-      setStage("draft");
-    } catch (err) {
-      setHomeError(err instanceof Error ? err.message : "No se pudo armar el borrador.");
-    } finally {
-      setDrafting(false);
     }
   }
 
@@ -387,7 +229,11 @@ export function EmitView({
         return merged;
       });
 
-      if (comboTarget.trim() && index < next.length - 1 && (patch.unitPrice !== undefined || patch.quantity !== undefined)) {
+      if (
+        comboTarget.trim() &&
+        index < next.length - 1 &&
+        (patch.unitPrice !== undefined || patch.quantity !== undefined)
+      ) {
         return applyComboAutoBalance(next, comboTarget);
       }
       return next;
@@ -408,8 +254,23 @@ export function EmitView({
     return minCents !== null && offeredCents !== null && offeredCents > 0 && offeredCents < minCents;
   }
 
+  function resetForm(nextDocType: "01" | "03" = docType) {
+    setIssuedReceipt(null);
+    setFormError(null);
+    setLookupHint(null);
+    lastLookedUpRef.current = "";
+    setDocType(nextDocType);
+    setCustomerIdType(nextDocType === "01" ? "6" : "1");
+    setCustomerIdNumber("");
+    setCustomerName("");
+    setLines([makeLine()]);
+    setComboTarget("");
+    setPickerLineIndex(null);
+    setStage("form");
+  }
+
   async function handleConfirmAndEmit() {
-    setDraftError(null);
+    setFormError(null);
 
     const validItems: EmitLineItemPayload[] = [];
     for (const line of lines) {
@@ -417,7 +278,7 @@ export function EmitView({
       const qtyMilli = parseQuantityMilli(line.quantity);
       const priceCents = parseToCents(line.unitPrice);
       if (!desc || qtyMilli === null || priceCents === null || priceCents <= 0) {
-        setDraftError("Completa descripción, cantidad y precio válido en cada ítem.");
+        setFormError("Completa descripción, cantidad y precio válido en cada ítem.");
         return;
       }
       validItems.push({
@@ -439,7 +300,7 @@ export function EmitView({
 
     if (docType === "01") {
       if (cleanId.length !== 11 || !cleanName) {
-        setDraftError("La factura requiere RUC de 11 dígitos y razón social.");
+        setFormError("La factura requiere RUC de 11 dígitos y razón social.");
         return;
       }
       finalIdType = "6";
@@ -447,7 +308,7 @@ export function EmitView({
       const validDni = customerIdType === "1" && cleanId.length === 8;
       const validRuc = customerIdType === "6" && cleanId.length === 11;
       if ((!validDni && !validRuc) || !cleanName) {
-        setDraftError("Boleta desde S/ 700.00 requiere DNI o RUC y nombre.");
+        setFormError("Boleta desde S/ 700.00 requiere DNI o RUC y nombre.");
         return;
       }
     } else if (!cleanId) {
@@ -457,7 +318,7 @@ export function EmitView({
     } else {
       const expected = customerIdType === "6" ? 11 : 8;
       if (cleanId.length !== expected || !cleanName) {
-        setDraftError(
+        setFormError(
           customerIdType === "6"
             ? "Completa los 11 dígitos del RUC y la razón social."
             : "Completa los 8 dígitos del DNI y el nombre."
@@ -482,21 +343,15 @@ export function EmitView({
       onReceiptIssued(response.receipt);
       setStage("success");
     } catch (err) {
-      setDraftError(err instanceof Error ? err.message : "No se pudo emitir el comprobante.");
+      setFormError(
+        toUserFriendlyErrorMessage(err, "emit", "No se pudo emitir el comprobante.")
+      );
     } finally {
       setEmitting(false);
     }
   }
 
-  function resetToHome() {
-    setIssuedReceipt(null);
-    setPromptText("");
-    setHomeError(null);
-    setDraftError(null);
-    setStage("home");
-  }
-
-  // --- STAGE 3: ISSUED SUCCESS ---
+  // --- ISSUED SUCCESS VIEW ---
   if (stage === "success" && issuedReceipt) {
     const isException = issuedReceipt.status !== "ACCEPTED";
     return (
@@ -535,13 +390,11 @@ export function EmitView({
           )}
         </div>
 
-        {!isException && (
-          <ShareActions api={api} receipt={issuedReceipt} initialPhone={draftPhone} />
-        )}
+        {!isException && <ShareActions api={api} receipt={issuedReceipt} />}
 
         <button
           type="button"
-          onClick={resetToHome}
+          onClick={() => resetForm("03")}
           className="w-full rounded-xl border border-[#E5E5E5] bg-white px-4 py-3 text-sm font-medium text-[#111111] transition-colors hover:bg-[#F2F2EE]"
         >
           Nuevo comprobante
@@ -550,423 +403,346 @@ export function EmitView({
     );
   }
 
-  // --- STAGE 2: INLINE EDITABLE HITL CONFIRMATION ---
-  if (stage === "draft") {
-    return (
-      <div className="space-y-4 pb-24">
-        <div className="flex items-center justify-between">
+  // --- DIRECT BOLETA / FACTURA EMISSION FORM ---
+  return (
+    <div className="space-y-4 pb-24">
+      <div className="flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-lg border border-[#E5E5E5] bg-white p-0.5">
           <button
             type="button"
-            onClick={() => setStage("home")}
-            className="flex items-center gap-1.5 text-sm font-medium text-[#525252] hover:text-[#111111]"
+            onClick={() => {
+              setDocType("03");
+              if (customerIdType === "6" && !customerIdNumber) {
+                setCustomerIdType("1");
+              }
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              docType === "03" ? "bg-[#111111] text-white" : "text-[#525252]"
+            }`}
           >
-            <ArrowLeft className="h-4 w-4" />
-            <span>Volver</span>
+            Boleta
           </button>
-
-          <div className="inline-flex rounded-lg border border-[#E5E5E5] bg-white p-0.5">
-            <button
-              type="button"
-              onClick={() => {
-                setDocType("03");
-                if (customerIdType === "6" && !customerIdNumber) {
-                  setCustomerIdType("1");
-                }
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                docType === "03" ? "bg-[#111111] text-white" : "text-[#525252]"
-              }`}
-            >
-              Boleta
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setDocType("01");
-                setCustomerIdType("6");
-              }}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
-                docType === "01" ? "bg-[#111111] text-white" : "text-[#525252]"
-              }`}
-            >
-              Factura
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDocType("01");
+              setCustomerIdType("6");
+            }}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              docType === "01" ? "bg-[#111111] text-white" : "text-[#525252]"
+            }`}
+          >
+            Factura
+          </button>
         </div>
 
-        {clarificationQuestion && (
-          <div className="rounded-xl border border-[#E5E5E5] bg-[#FAF7F0] px-3.5 py-2.5 text-sm text-[#7A4B00]">
-            {clarificationQuestion}
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => resetForm(docType)}
+          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#666666] transition-colors hover:bg-[#F2F2EE] hover:text-[#111111]"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>Limpiar</span>
+        </button>
+      </div>
 
-        {/* Customer Card */}
-        <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#111111]">Cliente</h2>
-            {docType === "03" && (
-              <div className="inline-flex rounded-md border border-[#E5E5E5] bg-[#F7F7F5] p-0.5 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setCustomerIdType("1")}
-                  className={`rounded px-2 py-0.5 font-medium ${
-                    customerIdType === "1" ? "bg-white text-[#111111]" : "text-[#666666]"
-                  }`}
-                >
-                  DNI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCustomerIdType("6")}
-                  className={`rounded px-2 py-0.5 font-medium ${
-                    customerIdType === "6" ? "bg-white text-[#111111]" : "text-[#666666]"
-                  }`}
-                >
-                  RUC
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                aria-label={customerIdType === "6" ? "RUC" : "DNI"}
-                maxLength={customerIdType === "6" ? 11 : 8}
-                value={customerIdNumber}
-                onChange={(e) => {
-                  setLookupHint(null);
-                  setCustomerIdNumber(e.target.value.replace(/\D/g, ""));
-                }}
-                placeholder={
-                  customerIdType === "6"
-                    ? "RUC (11 dígitos)"
-                    : requiresCustomerId
-                      ? "DNI obligatorio (8 dígitos)"
-                      : "DNI opcional (8 dígitos)"
-                }
-                className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
-              />
+      {/* Customer Card */}
+      <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[#111111]">Cliente</h2>
+          {docType === "03" && (
+            <div className="inline-flex rounded-md border border-[#E5E5E5] bg-[#F7F7F5] p-0.5 text-xs">
               <button
                 type="button"
-                onClick={() => runIdentityLookup(customerIdType, customerIdNumber)}
-                disabled={lookingUpCustomer || !customerIdNumber.trim()}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#111111] hover:bg-[#F7F7F5] disabled:opacity-40"
+                onClick={() => setCustomerIdType("1")}
+                className={`rounded px-2 py-0.5 font-medium ${
+                  customerIdType === "1" ? "bg-white text-[#111111]" : "text-[#666666]"
+                }`}
               >
-                <Search className="h-3.5 w-3.5" />
-                <span>{lookingUpCustomer ? "..." : "Buscar"}</span>
+                DNI
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomerIdType("6")}
+                className={`rounded px-2 py-0.5 font-medium ${
+                  customerIdType === "6" ? "bg-white text-[#111111]" : "text-[#666666]"
+                }`}
+              >
+                RUC
               </button>
             </div>
-
-            <div>
-              <label
-                htmlFor="customer-name"
-                className="mb-1 block text-[11px] font-medium text-neutral-500"
-              >
-                Nombre / Razón social
-              </label>
-              <input
-                id="customer-name"
-                type="text"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                onBlur={() => setCustomerName((prev) => prev.toUpperCase())}
-                placeholder={
-                  docType === "01"
-                    ? "Razón social"
-                    : requiresCustomerId
-                      ? "Nombre completo"
-                      : "CLIENTE VARIOS"
-                }
-                className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
-              />
-            </div>
-
-            {lookupHint && <p className="text-xs text-[#7A4B00]">{lookupHint}</p>}
-            {docType === "03" &&
-              totals.payableTotalCents >= BOLETA_DNI_THRESHOLD_CENTS &&
-              (!customerIdNumber.trim() || !customerName.trim()) && (
-                <p className="text-xs text-[#92400E]">
-                  Boleta desde S/ 700.00 requiere DNI o RUC y nombre.
-                </p>
-              )}
-          </div>
-        </section>
-
-        {/* Line Items Card */}
-        <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#111111]">Productos</h2>
-            <button
-              type="button"
-              onClick={() => setLines((prev) => [...prev, makeLine()])}
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#111111] hover:bg-[#F2F2EE]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Ítem</span>
-            </button>
-          </div>
-
-          <div className="divide-y divide-[#E5E5E5]">
-            {lines.map((line, index) => {
-              const belowMin = isLineBelowMinPrice(line);
-              return (
-                <div key={line.key} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
-                  <div className="flex items-start gap-2">
-                    <input
-                      type="text"
-                      autoComplete="off"
-                      aria-label={`Descripción ítem ${index + 1}`}
-                      value={line.description}
-                      onChange={(e) => updateLine(index, { description: e.target.value })}
-                      onBlur={() =>
-                        updateLine(index, { description: line.description.toUpperCase() })
-                      }
-                      placeholder="Descripción del producto"
-                      className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`Buscar producto ítem ${index + 1}`}
-                      onClick={() => setPickerLineIndex(index)}
-                      className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E5E5] bg-white px-2.5 text-xs font-medium text-[#111111] hover:border-[#111111] hover:bg-[#F7F7F5]"
-                    >
-                      <Search className="h-3.5 w-3.5" />
-                      <span>Catálogo</span>
-                    </button>
-                    {lines.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Eliminar ítem ${index + 1}`}
-                        onClick={() =>
-                          setLines((prev) => prev.filter((_, idx) => idx !== index))
-                        }
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#737373] hover:bg-[#F2F2EE] hover:text-[#111111]"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-end gap-2">
-                    <div className="w-20">
-                      <label
-                        htmlFor={`item-qty-${line.key}`}
-                        className="mb-1 block text-[11px] font-medium text-neutral-500"
-                      >
-                        Cant.
-                      </label>
-                      <input
-                        id={`item-qty-${line.key}`}
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={`Cantidad ítem ${index + 1}`}
-                        value={line.quantity}
-                        onChange={(e) => updateLine(index, { quantity: e.target.value })}
-                        placeholder="Cant."
-                        className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <label
-                        htmlFor={`item-price-${line.key}`}
-                        className="mb-1 block text-[11px] font-medium text-neutral-500"
-                      >
-                        Precio unit. (S/)
-                      </label>
-                      <input
-                        id={`item-price-${line.key}`}
-                        type="text"
-                        inputMode="decimal"
-                        aria-label={`Precio S/ ítem ${index + 1}`}
-                        value={line.unitPrice}
-                        onChange={(e) => updateLine(index, { unitPrice: e.target.value })}
-                        placeholder="Precio S/"
-                        className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => updateLine(index, { igvIncluded: !line.igvIncluded })}
-                      className="shrink-0 rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-2 text-xs font-medium text-[#525252] hover:border-[#111111] hover:text-[#111111]"
-                    >
-                      {line.igvIncluded ? "Inc. IGV" : "+ IGV"}
-                    </button>
-                  </div>
-
-                  {belowMin && (
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-xs font-medium text-[#92400E]">
-                        Bajo mínimo
-                      </span>
-                      <span className="text-xs text-[#666666] tabular-nums">
-                        Mín. S/ {formatDecimalString(line.minPrice ?? "")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Discreet Combo Auto-Balance helper when 2+ items */}
-          {lines.length >= 2 && (
-            <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#E5E5E5] pt-3">
-              <label htmlFor="combo-target" className="text-xs font-medium text-[#525252]">
-                Total paquete (S/)
-              </label>
-              <input
-                id="combo-target"
-                type="text"
-                inputMode="decimal"
-                value={comboTarget}
-                onChange={(e) => handleComboTargetChange(e.target.value)}
-                placeholder="Opcional"
-                className="w-28 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-right text-xs tabular-nums outline-none focus:border-[#111111] focus:bg-white"
-              />
-            </div>
           )}
-        </section>
-
-        {/* Checkout-style Totals Card */}
-        <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-          <div className="space-y-1.5 text-sm">
-            <div className="flex justify-between text-[#525252]">
-              <span>Op. gravada</span>
-              <span className="tabular-nums">S/ {formatCents(totals.opGravadaCents)}</span>
-            </div>
-            <div className="flex justify-between text-[#525252]">
-              <span>IGV (18%)</span>
-              <span className="tabular-nums">S/ {formatCents(totals.igvCents)}</span>
-            </div>
-            <div className="flex justify-between border-t border-[#E5E5E5] pt-2 text-base font-semibold text-[#111111]">
-              <span>Total</span>
-              <span className="tabular-nums">S/ {formatCents(totals.payableTotalCents)}</span>
-            </div>
-          </div>
-        </section>
-
-        {draftError && (
-          <p role="alert" className="text-sm text-[#B42318]">
-            {draftError}
-          </p>
-        )}
-
-        {/* Sticky Bottom CTA */}
-        <div className="safe-pb fixed inset-x-0 bottom-14 z-10 border-t border-[#E5E5E5] bg-white px-4 pt-3 sm:bottom-0">
-          <div className="mx-auto max-w-lg">
-            <button
-              type="button"
-              onClick={handleConfirmAndEmit}
-              disabled={emitting}
-              className="flex w-full items-center justify-center rounded-xl bg-[#111111] px-4 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-            >
-              {emitting
-                ? "Emitiendo en SUNAT..."
-                : `Confirmar y emitir (${activeSeries}) · S/ ${formatCents(totals.payableTotalCents)}`}
-            </button>
-          </div>
         </div>
 
-        <ProductPickerModal
-          isOpen={pickerLineIndex !== null}
-          products={products}
-          initialQuery={pickerLineIndex !== null ? (lines[pickerLineIndex]?.description ?? "") : ""}
-          onSelectProduct={(product) => {
-            if (pickerLineIndex !== null) {
-              updateLine(pickerLineIndex, {
-                description: toUpperSpanish(product.canonical_name),
-                productId: product.id,
-                minPrice: product.min_price,
-                unitPrice: product.suggested_price,
-              });
-            }
-            setPickerLineIndex(null);
-          }}
-          onSelectFreeText={(description) => {
-            if (pickerLineIndex !== null) {
-              updateLine(pickerLineIndex, {
-                description: toUpperSpanish(description),
-                productId: null,
-                minPrice: null,
-              });
-            }
-            setPickerLineIndex(null);
-          }}
-          onClose={() => setPickerLineIndex(null)}
-        />
-      </div>
-    );
-  }
-
-  // --- STAGE 1: MINIMALIST HOME ---
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-        <label htmlFor="ai-prompt" className="sr-only">
-          Describe la venta
-        </label>
-        <textarea
-          id="ai-prompt"
-          rows={3}
-          value={promptText}
-          onChange={(e) => setPromptText(e.target.value)}
-          placeholder="Ej: Boleta por 1 cómoda 1.20 a 360 y 2 sillas a 55"
-          className="w-full resize-none rounded-xl border border-[#E5E5E5] bg-[#F7F7F5] p-3 text-sm text-[#111111] outline-none transition-colors focus:border-[#111111] focus:bg-white"
-        />
-
-        <div className="mt-3 flex items-center gap-2">
-          {speechSupported && (
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label={customerIdType === "6" ? "RUC" : "DNI"}
+              maxLength={customerIdType === "6" ? 11 : 8}
+              value={customerIdNumber}
+              onChange={(e) => {
+                setLookupHint(null);
+                setCustomerIdNumber(e.target.value.replace(/\D/g, ""));
+              }}
+              placeholder={
+                customerIdType === "6"
+                  ? "RUC (11 dígitos)"
+                  : requiresCustomerId
+                    ? "DNI obligatorio (8 dígitos)"
+                    : "DNI opcional (8 dígitos)"
+              }
+              className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
+            />
             <button
               type="button"
-              onClick={toggleVoiceInput}
-              aria-label={listening ? "Detener dictado" : "Dictar por voz"}
-              className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-                listening
-                  ? "border-[#111111] bg-[#111111] text-white"
-                  : "border-[#E5E5E5] bg-white text-[#111111] hover:bg-[#F2F2EE]"
-              }`}
+              onClick={() => runIdentityLookup(customerIdType, customerIdNumber)}
+              disabled={lookingUpCustomer || !customerIdNumber.trim()}
+              className="flex shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E5E5] bg-white px-3 py-2 text-xs font-medium text-[#111111] hover:bg-[#F7F7F5] disabled:opacity-40"
             >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              <Search className="h-3.5 w-3.5" />
+              <span>{lookingUpCustomer ? "..." : "Buscar"}</span>
             </button>
-          )}
+          </div>
 
+          <div>
+            <label
+              htmlFor="customer-name"
+              className="mb-1 block text-[11px] font-medium text-neutral-500"
+            >
+              Nombre / Razón social
+            </label>
+            <input
+              id="customer-name"
+              type="text"
+              value={customerName}
+              onChange={(e) => setCustomerName(e.target.value)}
+              onBlur={() => setCustomerName((prev) => prev.toUpperCase())}
+              placeholder={
+                docType === "01"
+                  ? "Razón social"
+                  : requiresCustomerId
+                    ? "Nombre completo"
+                    : "CLIENTE VARIOS"
+              }
+              className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
+            />
+          </div>
+
+          {lookupHint && <p className="text-xs text-[#7A4B00]">{lookupHint}</p>}
+          {docType === "03" &&
+            totals.payableTotalCents >= BOLETA_DNI_THRESHOLD_CENTS &&
+            (!customerIdNumber.trim() || !customerName.trim()) && (
+              <p className="text-xs text-[#92400E]">
+                Boleta desde S/ 700.00 requiere DNI o RUC y nombre.
+              </p>
+            )}
+        </div>
+      </section>
+
+      {/* Line Items Card */}
+      <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[#111111]">Productos</h2>
           <button
             type="button"
-            onClick={handleAiDraft}
-            disabled={drafting || !promptText.trim()}
-            className="h-11 flex-1 rounded-xl bg-[#111111] px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+            onClick={() => setLines((prev) => [...prev, makeLine()])}
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#111111] hover:bg-[#F2F2EE]"
           >
-            {drafting ? "Armando borrador..." : "Armar borrador"}
+            <Plus className="h-3.5 w-3.5" />
+            <span>Ítem</span>
           </button>
         </div>
 
-        {homeError && (
-          <p role="alert" className="mt-3 text-sm text-[#B42318]">
-            {homeError}
-          </p>
+        <div className="divide-y divide-[#E5E5E5]">
+          {lines.map((line, index) => {
+            const belowMin = isLineBelowMinPrice(line);
+            return (
+              <div key={line.key} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
+                <div className="flex items-start gap-2">
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    aria-label={`Descripción ítem ${index + 1}`}
+                    value={line.description}
+                    onChange={(e) => updateLine(index, { description: e.target.value })}
+                    onBlur={() =>
+                      updateLine(index, { description: line.description.toUpperCase() })
+                    }
+                    placeholder="Descripción del producto"
+                    className="min-w-0 flex-1 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-3 py-2 text-sm uppercase placeholder:normal-case outline-none focus:border-[#111111] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Buscar producto ítem ${index + 1}`}
+                    onClick={() => setPickerLineIndex(index)}
+                    className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[#E5E5E5] bg-white px-2.5 text-xs font-medium text-[#111111] hover:border-[#111111] hover:bg-[#F7F7F5]"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span>Catálogo</span>
+                  </button>
+                  {lines.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Eliminar ítem ${index + 1}`}
+                      onClick={() =>
+                        setLines((prev) => prev.filter((_, idx) => idx !== index))
+                      }
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[#737373] hover:bg-[#F2F2EE] hover:text-[#111111]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-end gap-2">
+                  <div className="w-20">
+                    <label
+                      htmlFor={`item-qty-${line.key}`}
+                      className="mb-1 block text-[11px] font-medium text-neutral-500"
+                    >
+                      Cant.
+                    </label>
+                    <input
+                      id={`item-qty-${line.key}`}
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Cantidad ítem ${index + 1}`}
+                      value={line.quantity}
+                      onChange={(e) => updateLine(index, { quantity: e.target.value })}
+                      placeholder="Cant."
+                      className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label
+                      htmlFor={`item-price-${line.key}`}
+                      className="mb-1 block text-[11px] font-medium text-neutral-500"
+                    >
+                      Precio unit. (S/)
+                    </label>
+                    <input
+                      id={`item-price-${line.key}`}
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Precio S/ ítem ${index + 1}`}
+                      value={line.unitPrice}
+                      onChange={(e) => updateLine(index, { unitPrice: e.target.value })}
+                      placeholder="Precio S/"
+                      className="w-full rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-2 text-sm tabular-nums outline-none focus:border-[#111111] focus:bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => updateLine(index, { igvIncluded: !line.igvIncluded })}
+                    className="shrink-0 rounded-lg border border-[#E5E5E5] bg-white px-2.5 py-2 text-xs font-medium text-[#525252] hover:border-[#111111] hover:text-[#111111]"
+                  >
+                    {line.igvIncluded ? "Inc. IGV" : "+ IGV"}
+                  </button>
+                </div>
+
+                {belowMin && (
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-[#FEF3C7] px-2 py-0.5 text-xs font-medium text-[#92400E]">
+                      Bajo mínimo
+                    </span>
+                    <span className="text-xs text-[#666666] tabular-nums">
+                      Mín. S/ {formatDecimalString(line.minPrice ?? "")}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Discreet Combo Auto-Balance helper when 2+ items */}
+        {lines.length >= 2 && (
+          <div className="mt-3 flex items-center justify-between gap-3 border-t border-[#E5E5E5] pt-3">
+            <label htmlFor="combo-target" className="text-xs font-medium text-[#525252]">
+              Total paquete (S/)
+            </label>
+            <input
+              id="combo-target"
+              type="text"
+              inputMode="decimal"
+              value={comboTarget}
+              onChange={(e) => handleComboTargetChange(e.target.value)}
+              placeholder="Opcional"
+              className="w-28 rounded-lg border border-[#E5E5E5] bg-[#F7F7F5] px-2.5 py-1.5 text-right text-xs tabular-nums outline-none focus:border-[#111111] focus:bg-white"
+            />
+          </div>
         )}
+      </section>
+
+      {/* Checkout-style Totals Card */}
+      <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
+        <div className="space-y-1.5 text-sm">
+          <div className="flex justify-between text-[#525252]">
+            <span>Op. gravada</span>
+            <span className="tabular-nums">S/ {formatCents(totals.opGravadaCents)}</span>
+          </div>
+          <div className="flex justify-between text-[#525252]">
+            <span>IGV (18%)</span>
+            <span className="tabular-nums">S/ {formatCents(totals.igvCents)}</span>
+          </div>
+          <div className="flex justify-between border-t border-[#E5E5E5] pt-2 text-base font-semibold text-[#111111]">
+            <span>Total</span>
+            <span className="tabular-nums">S/ {formatCents(totals.payableTotalCents)}</span>
+          </div>
+        </div>
+      </section>
+
+      {formError && (
+        <p role="alert" className="text-sm text-[#B42318]">
+          {formError}
+        </p>
+      )}
+
+      {/* Sticky Bottom CTA */}
+      <div className="safe-pb fixed inset-x-0 bottom-14 z-10 border-t border-[#E5E5E5] bg-white px-4 pt-3 sm:bottom-0">
+        <div className="mx-auto max-w-lg">
+          <button
+            type="button"
+            onClick={handleConfirmAndEmit}
+            disabled={emitting}
+            className="flex w-full items-center justify-center rounded-xl bg-[#111111] px-4 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+          >
+            {emitting
+              ? "Emitiendo en SUNAT..."
+              : `Confirmar y emitir (${activeSeries}) · S/ ${formatCents(totals.payableTotalCents)}`}
+          </button>
+        </div>
       </div>
 
-      {/* Quiet Direct Manual Triggers */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => openManualDraft("03")}
-          className="h-12 rounded-xl border border-[#E5E5E5] bg-white px-4 text-sm font-medium text-[#111111] transition-colors hover:border-[#111111]"
-        >
-          Nueva boleta
-        </button>
-        <button
-          type="button"
-          onClick={() => openManualDraft("01")}
-          className="h-12 rounded-xl border border-[#E5E5E5] bg-white px-4 text-sm font-medium text-[#111111] transition-colors hover:border-[#111111]"
-        >
-          Nueva factura
-        </button>
-      </div>
+      <ProductPickerModal
+        isOpen={pickerLineIndex !== null}
+        products={products}
+        initialQuery={pickerLineIndex !== null ? (lines[pickerLineIndex]?.description ?? "") : ""}
+        onSelectProduct={(product) => {
+          if (pickerLineIndex !== null) {
+            updateLine(pickerLineIndex, {
+              description: toUpperSpanish(product.canonical_name),
+              productId: product.id,
+              minPrice: product.min_price,
+              unitPrice: product.suggested_price,
+            });
+          }
+          setPickerLineIndex(null);
+        }}
+        onSelectFreeText={(description) => {
+          if (pickerLineIndex !== null) {
+            updateLine(pickerLineIndex, {
+              description: toUpperSpanish(description),
+              productId: null,
+              minPrice: null,
+            });
+          }
+          setPickerLineIndex(null);
+        }}
+        onClose={() => setPickerLineIndex(null)}
+      />
     </div>
   );
 }

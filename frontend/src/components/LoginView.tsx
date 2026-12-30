@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 
+import { toUserFriendlyErrorMessage } from "../lib/errors";
 import { ServerStatusBanner } from "./ServerStatusBanner";
 
 interface LoginViewProps {
@@ -29,7 +30,7 @@ export function LoginView({
     try {
       await onLogin(email.trim(), password);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
+      setError(toUserFriendlyErrorMessage(err, "login", "No se pudo iniciar sesión."));
     } finally {
       setSubmitting(false);
     }

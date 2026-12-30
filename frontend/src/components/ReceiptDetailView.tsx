@@ -2,6 +2,7 @@ import { ArrowLeft, Code2, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { type SoliaApiClient, triggerBlobDownload } from "../lib/api";
+import { toUserFriendlyErrorMessage } from "../lib/errors";
 import { formatDecimalString, formatPeruvianDate } from "../lib/money";
 import type { Receipt } from "../types/api";
 import { ShareActions } from "./ShareActions";
@@ -39,7 +40,7 @@ export function ReceiptDetailView({
       const blob = await api.downloadReceiptXml(receipt.id);
       triggerBlobDownload(blob, `${receipt.sunat_filename}.xml`, false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo descargar el XML.");
+      setError(toUserFriendlyErrorMessage(err, "read", "No se pudo descargar el XML."));
     } finally {
       setBusy(null);
     }
@@ -52,7 +53,7 @@ export function ReceiptDetailView({
       const updated = await api.reconcileReceipt(receipt.id);
       onReceiptUpdated(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo verificar en SUNAT.");
+      setError(toUserFriendlyErrorMessage(err, "write", "No se pudo verificar en SUNAT."));
     } finally {
       setBusy(null);
     }
@@ -71,7 +72,7 @@ export function ReceiptDetailView({
       setShowVoidForm(false);
       onCreditNoteCreated(creditNote, receipt.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo anular el comprobante.");
+      setError(toUserFriendlyErrorMessage(err, "emit", "No se pudo anular el comprobante."));
     } finally {
       setBusy(null);
     }

@@ -151,9 +151,7 @@ describe("ProductPickerModal and uppercase normalization in EmitView", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: "Nueva boleta" }));
-
-    // Native <datalist> must be completely removed
+    // Direct form renders immediately (no "Nueva boleta" step, no native <datalist>)
     expect(container.querySelector("datalist")).toBeNull();
 
     // Open mobile-first product picker modal

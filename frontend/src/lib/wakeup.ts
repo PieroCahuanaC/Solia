@@ -11,7 +11,7 @@ export const DEFAULT_MAX_WAIT_MS = 70_000;
 export const DEFAULT_RETRY_DELAY_MS = 3_000;
 export const DEFAULT_ATTEMPT_TIMEOUT_MS = 35_000;
 
-const TRANSIENT_HTTP_STATUSES = new Set([408, 502, 503, 504, 520, 522, 524]);
+const TRANSIENT_HTTP_STATUSES = new Set([0, 408, 502, 503, 504, 520, 522, 524]);
 
 /** Return true for errors typically caused by a sleeping Render instance booting up. */
 export function isTransientWakeupError(error: unknown): boolean {

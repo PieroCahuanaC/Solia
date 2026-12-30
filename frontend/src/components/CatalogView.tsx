@@ -2,6 +2,7 @@ import { ArrowLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 
 import type { SoliaApiClient } from "../lib/api";
+import { toUserFriendlyErrorMessage } from "../lib/errors";
 import { centsToDecimalString, formatDecimalString, parseToCents } from "../lib/money";
 import { matchesAccentInsensitive, toUpperSpanish } from "../lib/text";
 import type { Product } from "../types/api";
@@ -110,7 +111,7 @@ export function CatalogView({
       }
       setEditing(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el producto.");
+      setError(toUserFriendlyErrorMessage(err, "write", "No se pudo guardar el producto."));
     } finally {
       setSaving(false);
     }

@@ -10,6 +10,7 @@ import { LoginView } from "./components/LoginView";
 import { ReceiptDetailView } from "./components/ReceiptDetailView";
 import { ServerStatusBanner } from "./components/ServerStatusBanner";
 import { createSoliaApiClient } from "./lib/api";
+import { isNetworkOrTransientError, toUserFriendlyErrorMessage } from "./lib/errors";
 import { isSupabaseConfigured, supabase } from "./lib/supabase";
 import {
   COLD_START_TIMEOUT_MESSAGE,
@@ -148,9 +149,9 @@ export function App() {
         setCompaniesLoadState("error");
         setCompaniesSlow(false);
         setCompaniesError(
-          !isTransientWakeupError(err) && err instanceof Error && err.message.trim()
-            ? err.message
-            : COLD_START_TIMEOUT_MESSAGE
+          isTransientWakeupError(err) || isNetworkOrTransientError(err)
+            ? COLD_START_TIMEOUT_MESSAGE
+            : toUserFriendlyErrorMessage(err, "read", COLD_START_TIMEOUT_MESSAGE)
         );
       });
 
@@ -180,7 +181,7 @@ export function App() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setTenantError(err instanceof Error ? err.message : "Error al cargar los datos.");
+          setTenantError(toUserFriendlyErrorMessage(err, "read", "No se pudieron cargar los datos."));
         }
       })
       .finally(() => {
@@ -196,9 +197,19 @@ export function App() {
     if (!supabase) {
       throw new Error("Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en frontend/.env.");
     }
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      throw new Error("Correo o contraseña incorrectos.");
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) {
+        if (isNetworkOrTransientError(error)) {
+          throw new Error(toUserFriendlyErrorMessage(error, "login"));
+        }
+        throw new Error("Correo o contraseña incorrectos.");
+      }
+    } catch (err) {
+      if (isNetworkOrTransientError(err)) {
+        throw new Error(toUserFriendlyErrorMessage(err, "login"));
+      }
+      throw err;
     }
   }
 
