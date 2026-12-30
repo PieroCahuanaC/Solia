@@ -18,10 +18,16 @@ import type {
   CustomerIdType,
   DocumentSeries,
   EmitLineItemPayload,
+  EmitReceiptPayload,
   Product,
   Receipt,
 } from "../types/api";
 import { ProductPickerModal } from "./ProductPickerModal";
+import {
+  ReceiptPreviewModal,
+  type PreviewLineSummary,
+  type ReceiptPreviewData,
+} from "./ReceiptPreviewModal";
 import { ShareActions } from "./ShareActions";
 
 interface EditableLine {
@@ -43,6 +49,27 @@ interface EmitViewProps {
 }
 
 type Stage = "form" | "success";
+
+interface PendingSubmission {
+  payload: EmitReceiptPayload;
+  preview: ReceiptPreviewData;
+}
+
+function getCurrentPeruDateLabel(): string {
+  try {
+    return new Intl.DateTimeFormat("es-PE", {
+      timeZone: "America/Lima",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    }).format(new Date());
+  } catch {
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    return `${dd}/${mm}/${now.getFullYear()}`;
+  }
+}
 
 function makeLine(overrides: Partial<EditableLine> = {}): EditableLine {
   return {
@@ -78,11 +105,14 @@ export function EmitView({
   const [comboTarget, setComboTarget] = useState("");
   const [emitting, setEmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Issued result state
   const [issuedReceipt, setIssuedReceipt] = useState<Receipt | null>(null);
 
   const lastLookedUpRef = useRef<string>("");
+  const submittingRef = useRef(false);
 
   const productById = useMemo(
     () => new Map(products.map((product) => [product.id, product])),
@@ -277,8 +307,11 @@ export function EmitView({
   function resetForm(nextDocType: "01" | "03" = docType) {
     setIssuedReceipt(null);
     setFormError(null);
+    setModalError(null);
+    setPendingSubmission(null);
     setLookupHint(null);
     lastLookedUpRef.current = "";
+    submittingRef.current = false;
     setDocType(nextDocType);
     setCustomerIdType(nextDocType === "01" ? "6" : "1");
     setCustomerIdNumber("");
@@ -289,10 +322,13 @@ export function EmitView({
     setStage("form");
   }
 
-  async function handleConfirmAndEmit() {
+  function handleOpenPreview() {
     setFormError(null);
+    setModalError(null);
 
     const validItems: EmitLineItemPayload[] = [];
+    const previewItems: PreviewLineSummary[] = [];
+
     for (const line of lines) {
       const desc = toUpperSpanish(line.description);
       const qtyMilli = parseQuantityMilli(line.quantity);
@@ -301,13 +337,28 @@ export function EmitView({
         setFormError("Completa descripción, cantidad y precio válido en cada ítem.");
         return;
       }
+
+      const formattedUnitPrice = centsToDecimalString(priceCents);
+      const rawLineCents = Math.floor((qtyMilli * priceCents + 500) / 1000);
+      const subtotalCents = line.igvIncluded
+        ? rawLineCents
+        : rawLineCents + Math.floor((rawLineCents * 18 + 50) / 100);
+
       validItems.push({
         description: desc,
         quantity: line.quantity.trim().replace(",", "."),
-        unit_price: centsToDecimalString(priceCents),
+        unit_price: formattedUnitPrice,
         igv_included: line.igvIncluded,
         unit_code: "NIU",
         product_id: line.productId,
+      });
+
+      previewItems.push({
+        description: desc,
+        quantity: line.quantity.trim().replace(",", "."),
+        unitPrice: formattedUnitPrice,
+        igvIncluded: line.igvIncluded,
+        subtotalCents,
       });
     }
 
@@ -347,26 +398,53 @@ export function EmitView({
       }
     }
 
+    const payload: EmitReceiptPayload = {
+      document_type: docType,
+      series: activeSeries,
+      customer: {
+        id_type: finalIdType,
+        id_number: finalIdNumber,
+        legal_name: finalName,
+      },
+      items: validItems,
+    };
+
+    const preview: ReceiptPreviewData = {
+      documentType: docType,
+      series: activeSeries,
+      issueDateLabel: getCurrentPeruDateLabel(),
+      customer: {
+        idType: finalIdType,
+        idNumber: finalIdNumber,
+        legalName: finalName,
+      },
+      items: previewItems,
+      totals,
+    };
+
+    setPendingSubmission({ payload, preview });
+  }
+
+  async function handleConfirmAndEmit() {
+    if (!pendingSubmission || submittingRef.current) {
+      return;
+    }
+
+    submittingRef.current = true;
+    setModalError(null);
     setEmitting(true);
     try {
-      const response = await api.emitReceipt(company.id, {
-        document_type: docType,
-        series: activeSeries,
-        customer: {
-          id_type: finalIdType,
-          id_number: finalIdNumber,
-          legal_name: finalName,
-        },
-        items: validItems,
-      });
+      const response = await api.emitReceipt(company.id, pendingSubmission.payload);
+      setPendingSubmission(null);
       setIssuedReceipt(response.receipt);
       onReceiptIssued(response.receipt);
       setStage("success");
     } catch (err) {
-      setFormError(
+      setModalError(
         toUserFriendlyErrorMessage(err, "emit", "No se pudo emitir el comprobante.")
       );
     } finally {
+      submittingRef.current = false;
       setEmitting(false);
     }
   }
@@ -782,7 +860,7 @@ export function EmitView({
 
         <button
           type="button"
-          onClick={handleConfirmAndEmit}
+          onClick={handleOpenPreview}
           disabled={emitting}
           className={`flex min-h-[52px] w-full items-center justify-center rounded-xl px-4 py-3 text-base font-bold shadow-sm transition-colors disabled:opacity-40 ${docTheme.primaryButton}`}
         >
@@ -791,6 +869,21 @@ export function EmitView({
             : `Confirmar y emitir (${activeSeries}) · S/ ${formatCents(totals.payableTotalCents)}`}
         </button>
       </section>
+
+      <ReceiptPreviewModal
+        isOpen={pendingSubmission !== null}
+        company={company}
+        preview={pendingSubmission?.preview ?? null}
+        emitting={emitting}
+        error={modalError}
+        onConfirm={handleConfirmAndEmit}
+        onCancel={() => {
+          if (!emitting) {
+            setPendingSubmission(null);
+            setModalError(null);
+          }
+        }}
+      />
 
       <ProductPickerModal
         isOpen={pickerLineIndex !== null}

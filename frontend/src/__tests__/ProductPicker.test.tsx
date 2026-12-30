@@ -193,6 +193,7 @@ describe("ProductPickerModal and uppercase normalization in EmitView", () => {
     await user.type(screen.getByLabelText("Precio S/ ítem 1"), "45.00");
     await user.type(screen.getByLabelText("Nombre / Razón social"), "maría peña");
     await user.click(screen.getByRole("button", { name: /Confirmar y emitir/i }));
+    await user.click(screen.getByRole("button", { name: "Sí, emitir ahora" }));
 
     await waitFor(() => {
       expect(api.emitReceipt).toHaveBeenCalledTimes(1);

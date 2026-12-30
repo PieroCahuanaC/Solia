@@ -163,8 +163,11 @@ describe("EmitView direct emission flow", () => {
 
     expect(await screen.findByText("Bajo mínimo")).toBeInTheDocument();
 
-    // Soft warning must NOT block emission
+    // Soft warning must NOT block opening preview or emission
     await user.click(screen.getByRole("button", { name: /Confirmar y emitir/i }));
+    expect(api.emitReceipt).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sí, emitir ahora" }));
 
     await waitFor(() => {
       expect(api.emitReceipt).toHaveBeenCalledTimes(1);
@@ -228,6 +231,7 @@ describe("EmitView direct emission flow", () => {
 
     await user.click(screen.getByRole("button", { name: /Confirmar y emitir/i }));
 
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(api.emitReceipt).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Boleta desde S\/ 700\.00 requiere DNI o RUC y nombre\./i

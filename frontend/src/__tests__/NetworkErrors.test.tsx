@@ -127,6 +127,7 @@ describe("Centralized friendly Spanish network error translation", () => {
     await user.type(screen.getByLabelText("Descripción ítem 1"), "SILLA DE METAL");
     await user.type(screen.getByLabelText("Precio S/ ítem 1"), "55.00");
     await user.click(screen.getByRole("button", { name: /Confirmar y emitir/i }));
+    await user.click(screen.getByRole("button", { name: "Sí, emitir ahora" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/Historial/i);
