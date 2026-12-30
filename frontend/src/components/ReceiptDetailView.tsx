@@ -16,9 +16,9 @@ interface ReceiptDetailViewProps {
 }
 
 function docTypeLabel(type: Receipt["document_type"]): string {
-  if (type === "01") return "Factura";
-  if (type === "07") return "Nota de crédito";
-  return "Boleta";
+  if (type === "01") return "FACTURA";
+  if (type === "07") return "NOTA DE CRÉDITO";
+  return "BOLETA";
 }
 
 export function ReceiptDetailView({
@@ -78,8 +78,9 @@ export function ReceiptDetailView({
     }
   }
 
+  const isCreditNote = receipt.document_type === "07";
   const canVoid =
-    receipt.status === "ACCEPTED" && !receipt.is_voided && receipt.document_type !== "07";
+    receipt.status === "ACCEPTED" && !receipt.is_voided && !isCreditNote;
 
   return (
     <div className="space-y-4">
@@ -96,9 +97,15 @@ export function ReceiptDetailView({
       <div className="rounded-2xl border border-[#E5E5E5] bg-white p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-[#666666]">
-              {docTypeLabel(receipt.document_type)}
-            </p>
+            {isCreditNote ? (
+              <span className="inline-block rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-rose-700">
+                {docTypeLabel(receipt.document_type)}
+              </span>
+            ) : (
+              <p className="text-xs font-medium uppercase tracking-wide text-[#666666]">
+                {docTypeLabel(receipt.document_type)}
+              </p>
+            )}
             <h1 className="mt-0.5 text-xl font-semibold text-[#111111] tabular-nums">
               {receipt.document_number}
             </h1>
@@ -167,9 +174,17 @@ export function ReceiptDetailView({
             <span>IGV (18%)</span>
             <span className="tabular-nums">S/ {formatDecimalString(receipt.total_igv)}</span>
           </div>
-          <div className="flex justify-between pt-1 text-base font-semibold text-[#111111]">
+          <div
+            className={`flex justify-between pt-1 text-base font-semibold ${
+              isCreditNote ? "text-rose-600" : "text-[#111111]"
+            }`}
+          >
             <span>Total</span>
-            <span className="tabular-nums">S/ {formatDecimalString(receipt.payable_total)}</span>
+            <span className="tabular-nums">
+              {isCreditNote
+                ? `-S/ ${formatDecimalString(receipt.payable_total)}`
+                : `S/ ${formatDecimalString(receipt.payable_total)}`}
+            </span>
           </div>
         </div>
 

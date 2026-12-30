@@ -31,7 +31,7 @@ function ExceptionBadge({ receipt }: { receipt: Receipt }) {
   }
   if (receipt.is_voided) {
     return (
-      <span className="rounded-md bg-[#EDEDEA] px-2 py-0.5 text-[11px] font-medium text-[#525252]">
+      <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
         Anulado
       </span>
     );
@@ -63,35 +63,81 @@ export function HistoryView({ receipts, loading, error, onSelectReceipt }: Histo
     );
   }
 
+  const documentNumberById = new Map(
+    receipts.map((receipt) => [receipt.id, receipt.document_number])
+  );
+
   return (
     <div className="divide-y divide-[#E5E5E5] overflow-hidden rounded-2xl border border-[#E5E5E5] bg-white">
-      {receipts.map((receipt) => (
-        <button
-          key={receipt.id}
-          type="button"
-          onClick={() => onSelectReceipt(receipt)}
-          className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#F7F7F5]"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-[#111111] tabular-nums">
-                {receipt.document_number}
-              </span>
-              <ExceptionBadge receipt={receipt} />
-            </div>
-            <p className="mt-0.5 truncate text-xs text-[#666666]">
-              {receipt.customer.legal_name} · {formatPeruvianDate(receipt.issue_date)}
-            </p>
-          </div>
+      {receipts.map((receipt) => {
+        const isCreditNote = receipt.document_type === "07";
+        const isVoidedSale = !isCreditNote && receipt.is_voided;
+        const referencedDocumentNumber = isCreditNote
+          ? (receipt.reference_document_number ??
+            (receipt.reference_receipt_id
+              ? (documentNumberById.get(receipt.reference_receipt_id) ?? null)
+              : null))
+          : null;
 
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="text-sm font-semibold text-[#111111] tabular-nums">
-              S/ {formatDecimalString(receipt.payable_total)}
-            </span>
-            <ChevronRight className="h-4 w-4 text-[#A3A3A3]" />
-          </div>
-        </button>
-      ))}
+        const formattedAmount = formatDecimalString(receipt.payable_total);
+        const secondaryPrefix = referencedDocumentNumber
+          ? `Anula ${referencedDocumentNumber} · `
+          : "";
+
+        return (
+          <button
+            key={receipt.id}
+            type="button"
+            onClick={() => onSelectReceipt(receipt)}
+            className={`flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+              isVoidedSale
+                ? "bg-slate-50/70 hover:bg-slate-100/70"
+                : "hover:bg-[#F7F7F5]"
+            }`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`text-sm font-semibold tabular-nums ${
+                    isVoidedSale ? "text-slate-500" : "text-[#111111]"
+                  }`}
+                >
+                  {receipt.document_number}
+                </span>
+                {isCreditNote && (
+                  <span className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">
+                    Nota de crédito
+                  </span>
+                )}
+                <ExceptionBadge receipt={receipt} />
+              </div>
+              <p
+                className={`mt-0.5 truncate text-xs ${
+                  isVoidedSale ? "text-slate-400" : "text-[#666666]"
+                }`}
+              >
+                {secondaryPrefix}
+                {receipt.customer.legal_name} · {formatPeruvianDate(receipt.issue_date)}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              <span
+                className={`text-sm tabular-nums ${
+                  isCreditNote
+                    ? "font-semibold text-rose-600"
+                    : isVoidedSale
+                      ? "font-medium text-slate-400 line-through"
+                      : "font-semibold text-[#111111]"
+                }`}
+              >
+                {isCreditNote ? `-S/ ${formattedAmount}` : `S/ ${formattedAmount}`}
+              </span>
+              <ChevronRight className="h-4 w-4 text-[#A3A3A3]" />
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }
