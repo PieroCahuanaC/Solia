@@ -267,6 +267,8 @@ class VoidPersistedReceiptUseCase:
         effective_date = issue_date or now_pe.date()
         effective_time = issue_time or now_pe.time().replace(microsecond=0)
 
+        normalized_reason = normalize_upper(reason_description) or DEFAULT_CANCELLATION_REASON
+
         # Validate cancellation invariants before allocating a correlative.
         probe_cn = create_cancellation_credit_note(
             original=original_record.receipt,
@@ -274,7 +276,7 @@ class VoidPersistedReceiptUseCase:
             correlative=1,
             issue_date=effective_date,
             issue_time=effective_time,
-            reason_description=reason_description,
+            reason_description=normalized_reason,
         )
 
         correlative = self._company_repo.allocate_next_correlative(

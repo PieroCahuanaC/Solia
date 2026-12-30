@@ -314,3 +314,157 @@ def test_issue_cancellation_credit_note_against_sunat_beta_returns_response_code
     assert result.receipt.sunat_code == "0"
     assert result.receipt.digest_value is not None
     assert result.cdr_xml_bytes is not None
+
+
+@pytest.mark.integration
+def test_issue_cancellation_credit_note_for_boleta_with_dni_against_sunat_beta(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Emit Boleta B001-10 (DNI) then void it with Credit Note BC01-1 (reason 01) on SUNAT Beta."""
+    pfx_bytes, pfx_password = beta_pfx
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="COMODA DE MELAMINA 1.20M CON ESPEJO",
+                quantity=Decimal("1"),
+                unit_price=Decimal("360.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    boleta_draft = Receipt(
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        correlative=10,
+        issue_date=date.today(),
+        issue_time=time(12, 20, 0),
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.DNI,
+            id_number="12345678",
+            legal_name="JUAN PEREZ GARCIA",
+        ),
+        totals=totals,
+    )
+    use_case = _build_use_case()
+    boleta_result = use_case.execute(
+        receipt=boleta_draft,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+    assert boleta_result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Boleta B001-10 failed: code={boleta_result.receipt.sunat_code}, "
+        f"desc={boleta_result.receipt.sunat_description}"
+    )
+    assert boleta_result.receipt.sunat_code == "0"
+
+    credit_note = create_cancellation_credit_note(
+        original=boleta_result.receipt,
+        series="BC01",
+        correlative=1,
+        issue_date=date.today(),
+        issue_time=time(12, 25, 0),
+        reason_description="ANULACION DE LA OPERACION",
+    )
+    cn_result = use_case.execute(
+        receipt=credit_note,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+
+    print(
+        f"\n[CreditNote BC01-1 (DNI)] Status: {cn_result.receipt.status.value} "
+        f"| Code: {cn_result.receipt.sunat_code}"
+    )
+    print(f"[CreditNote BC01-1 (DNI)] Description: {cn_result.receipt.sunat_description}")
+    print(f"[CreditNote BC01-1 (DNI)] Notes: {cn_result.receipt.sunat_notes}")
+    print(f"[CreditNote BC01-1 (DNI)] DigestValue: {cn_result.receipt.digest_value}")
+
+    assert cn_result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Expected ACCEPTED for BC01-1 (DNI), got {cn_result.receipt.status.value} "
+        f"(code={cn_result.receipt.sunat_code}, desc={cn_result.receipt.sunat_description})"
+    )
+    assert cn_result.receipt.sunat_code == "0"
+    assert cn_result.receipt.digest_value is not None
+    assert cn_result.cdr_xml_bytes is not None
+
+
+@pytest.mark.integration
+def test_issue_cancellation_credit_note_for_anonymous_boleta_against_sunat_beta(
+    beta_pfx: tuple[bytes, str],
+) -> None:
+    """Emit anonymous Boleta B001-11 (-) then void it with Credit Note BC01-2 on SUNAT Beta."""
+    pfx_bytes, pfx_password = beta_pfx
+    totals = calculate_receipt_totals(
+        [
+            LineItemInput(
+                description="SILLA DE METAL",
+                quantity=Decimal("2"),
+                unit_price=Decimal("55.00"),
+                igv_included=True,
+            )
+        ]
+    )
+    boleta_draft = Receipt(
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        correlative=11,
+        issue_date=date.today(),
+        issue_time=time(12, 30, 0),
+        company=_beta_company(),
+        customer=Customer(
+            id_type=CustomerIdType.NONE,
+            id_number="-",
+            legal_name="CLIENTE VARIOS",
+        ),
+        totals=totals,
+    )
+    use_case = _build_use_case()
+    boleta_result = use_case.execute(
+        receipt=boleta_draft,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+    assert boleta_result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Boleta B001-11 failed: code={boleta_result.receipt.sunat_code}, "
+        f"desc={boleta_result.receipt.sunat_description}"
+    )
+    assert boleta_result.receipt.sunat_code == "0"
+
+    credit_note = create_cancellation_credit_note(
+        original=boleta_result.receipt,
+        series="BC01",
+        correlative=2,
+        issue_date=date.today(),
+        issue_time=time(12, 35, 0),
+        reason_description="ANULACION DE LA OPERACION",
+    )
+    cn_result = use_case.execute(
+        receipt=credit_note,
+        pfx_bytes=pfx_bytes,
+        pfx_password=pfx_password,
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+    )
+
+    print(
+        f"\n[CreditNote BC01-2 (ANON)] Status: {cn_result.receipt.status.value} "
+        f"| Code: {cn_result.receipt.sunat_code}"
+    )
+    print(f"[CreditNote BC01-2 (ANON)] Description: {cn_result.receipt.sunat_description}")
+    print(f"[CreditNote BC01-2 (ANON)] Notes: {cn_result.receipt.sunat_notes}")
+    print(f"[CreditNote BC01-2 (ANON)] DigestValue: {cn_result.receipt.digest_value}")
+
+    assert cn_result.receipt.status == ReceiptStatus.ACCEPTED, (
+        f"Expected ACCEPTED for BC01-2 (ANON), got {cn_result.receipt.status.value} "
+        f"(code={cn_result.receipt.sunat_code}, desc={cn_result.receipt.sunat_description})"
+    )
+    assert cn_result.receipt.sunat_code == "0"
+    assert cn_result.receipt.digest_value is not None
+    assert cn_result.cdr_xml_bytes is not None

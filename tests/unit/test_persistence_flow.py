@@ -328,6 +328,64 @@ def test_void_persisted_receipt_and_block_double_voiding(wiring: dict[str, objec
         void_uc.execute(original_receipt_id=emitted.record.id)
 
 
+def test_void_persisted_receipt_normalizes_reason_description_to_uppercase(
+    wiring: dict[str, object],
+) -> None:
+    company_uc: CompanyManagementUseCase = wiring["company_uc"]  # type: ignore[assignment]
+    emit_uc: EmitPersistedReceiptUseCase = wiring["emit_uc"]  # type: ignore[assignment]
+    void_uc: VoidPersistedReceiptUseCase = wiring["void_uc"]  # type: ignore[assignment]
+
+    reg = company_uc.register_company(
+        profile=_company_profile("20444444445", "MUEBLERIA DEMO S.A.C."),
+        sol_user="MODDATOS",
+        sol_password="moddatos",
+        pfx_bytes=b"FAKE-PFX-CONTENT",
+        pfx_password="pfx-pass",
+    )
+    boleta_dni = emit_uc.execute(
+        company_id=reg.company.id,
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        customer=Customer(CustomerIdType.DNI, "12345678", "JUAN PEREZ"),
+        items=[EmitLineItemRequest("Velador", Decimal("1"), Decimal("120.00"))],
+        issue_date=date(2026, 12, 30),
+        issue_time=time(10, 0, 0),
+    )
+    boleta_anon = emit_uc.execute(
+        company_id=reg.company.id,
+        document_type=DocumentType.BOLETA,
+        series="B001",
+        customer=Customer(CustomerIdType.NONE, "-", "CLIENTE VARIOS"),
+        items=[EmitLineItemRequest("Silla", Decimal("1"), Decimal("60.00"))],
+        issue_date=date(2026, 12, 30),
+        issue_time=time(10, 5, 0),
+    )
+
+    voided_custom = void_uc.execute(
+        original_receipt_id=boleta_dni.record.id,
+        reason_description="  error en emisión de boleta ñandú  ",
+        issue_date=date(2026, 12, 30),
+        issue_time=time(10, 15, 0),
+    )
+    assert voided_custom.record.receipt.document_number == "BC01-1"
+    assert (
+        voided_custom.record.receipt.credit_note_reason_description
+        == "ERROR EN EMISIÓN DE BOLETA ÑANDÚ"
+    )
+
+    voided_blank = void_uc.execute(
+        original_receipt_id=boleta_anon.record.id,
+        reason_description="    ",
+        issue_date=date(2026, 12, 30),
+        issue_time=time(10, 20, 0),
+    )
+    assert voided_blank.record.receipt.document_number == "BC01-2"
+    assert (
+        voided_blank.record.receipt.credit_note_reason_description
+        == "ANULACION DE LA OPERACION"
+    )
+
+
 def test_timeout_and_persisted_reconciliation_recovers_cdr(wiring: dict[str, object]) -> None:
     company_uc: CompanyManagementUseCase = wiring["company_uc"]  # type: ignore[assignment]
     emit_uc: EmitPersistedReceiptUseCase = wiring["emit_uc"]  # type: ignore[assignment]
