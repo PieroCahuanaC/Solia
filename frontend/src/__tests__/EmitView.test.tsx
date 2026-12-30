@@ -145,8 +145,8 @@ describe("EmitView direct emission flow", () => {
     expect(screen.queryByRole("button", { name: /Armar borrador/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Nueva boleta/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Volver/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Boleta" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Factura" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "BOLETA" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "FACTURA" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Limpiar/i })).toBeInTheDocument();
 
     // Minimalist micro-labels are immediately visible
@@ -231,6 +231,95 @@ describe("EmitView direct emission flow", () => {
     expect(api.emitReceipt).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Boleta desde S\/ 700\.00 requiere DNI o RUC y nombre\./i
+    );
+  });
+
+  it("renders dynamic Boleta/Factura banner, themed buttons, contextual hints, and guided 1-2-3 steps above totals", async () => {
+    const user = userEvent.setup();
+    const api = makeFakeApi();
+
+    const { rerender } = render(
+      <EmitView
+        api={api}
+        company={mockCompany}
+        seriesList={mockSeries}
+        products={mockProducts}
+        onReceiptIssued={vi.fn()}
+      />
+    );
+
+    // Default Boleta mode: blue theme, dynamic banner, and optional DNI hint
+    const boletaBtn = screen.getByRole("button", { name: "BOLETA" });
+    const facturaBtn = screen.getByRole("button", { name: "FACTURA" });
+    expect(boletaBtn).toHaveAttribute("aria-pressed", "true");
+    expect(boletaBtn).toHaveClass("bg-blue-600");
+    expect(facturaBtn).toHaveAttribute("aria-pressed", "false");
+
+    const banner = screen.getByRole("status");
+    expect(banner).toHaveTextContent(
+      "USTED ESTÁ EMITIENDO UNA BOLETA · COMERCIAL PIERO (BETA)"
+    );
+    expect(banner).toHaveClass("bg-blue-50", "border-blue-300", "text-blue-900");
+
+    expect(
+      screen.getByText(
+        "Opcional: ingresa el DNI y toca Buscar, o omite este paso (saldrá como CLIENTE VARIOS). Obligatorio desde S/ 700."
+      )
+    ).toBeInTheDocument();
+
+    // Guided 1 -> 2 -> 3 steps render in order, with Step 3 heading ABOVE totals
+    const step1Heading = screen.getByRole("heading", { name: "Cliente" });
+    const step2Heading = screen.getByRole("heading", { name: "Productos" });
+    const step3Heading = screen.getByRole("heading", { name: "Confirmar y emitir" });
+    const opGravadaLabel = screen.getByText("Op. gravada");
+
+    expect(step1Heading).toBeInTheDocument();
+    expect(step2Heading).toBeInTheDocument();
+    expect(step3Heading).toBeInTheDocument();
+    expect(
+      step3Heading.compareDocumentPosition(opGravadaLabel) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    const submitBtn = screen.getByRole("button", { name: /Confirmar y emitir \(B001\)/i });
+    expect(submitBtn).toHaveClass("bg-blue-600");
+
+    // Switch to FACTURA: purple theme, updated banner, and mandatory RUC hint
+    await user.click(facturaBtn);
+
+    expect(facturaBtn).toHaveAttribute("aria-pressed", "true");
+    expect(facturaBtn).toHaveClass("bg-purple-700");
+    expect(banner).toHaveTextContent(
+      "USTED ESTÁ EMITIENDO UNA FACTURA · COMERCIAL PIERO (BETA)"
+    );
+    expect(banner).toHaveClass("bg-purple-50", "border-purple-300", "text-purple-900");
+    expect(
+      screen.getByText("Obligatorio: ingresa el RUC de 11 dígitos y toca Buscar.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Confirmar y emitir \(F001\)/i })).toHaveClass(
+      "bg-purple-700"
+    );
+
+    // Switching active company updates the banner dynamically
+    const hycaCompany: Company = {
+      ...mockCompany,
+      id: "comp-hyca",
+      ruc: "20613538918",
+      trade_name: "INVERSIONES HYCA",
+      sunat_env: "prod",
+    };
+
+    rerender(
+      <EmitView
+        api={api}
+        company={hycaCompany}
+        seriesList={mockSeries}
+        products={mockProducts}
+        onReceiptIssued={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "USTED ESTÁ EMITIENDO UNA FACTURA · INVERSIONES HYCA"
     );
   });
 });

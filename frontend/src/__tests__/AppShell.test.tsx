@@ -32,7 +32,23 @@ const prodCompany: Company = {
   sol_user: "SOLIAAPI",
 };
 
-describe("AppShell SUNAT Beta banner", () => {
+const hycaCompany: Company = {
+  ...prodCompany,
+  id: "comp-hyca",
+  ruc: "20613538918",
+  legal_name: "INVERSIONES HYCA C & H S.A.C.",
+  trade_name: "INVERSIONES HYCA",
+};
+
+const pieroCompany: Company = {
+  ...prodCompany,
+  id: "comp-piero",
+  ruc: "20616686128",
+  legal_name: "INVERSIONES PIERO H & C E.I.R.L.",
+  trade_name: "INVERSIONES PIERO H & C E.I.R.L.",
+};
+
+describe("AppShell SUNAT Beta banner and company color identity", () => {
   it("renders the amber MODO PRUEBA banner when selected company sunat_env is beta and hides it for prod", () => {
     const { rerender } = render(
       <AppShell
@@ -63,5 +79,52 @@ describe("AppShell SUNAT Beta banner", () => {
     );
 
     expect(screen.queryByText(BETA_BANNER_TEXT)).not.toBeInTheDocument();
+  });
+
+  it("applies distinct brand colors to the company selector for HYCA (emerald), PIERO (orange), and fallback (slate)", () => {
+    const companies = [hycaCompany, pieroCompany, prodCompany];
+    const { rerender } = render(
+      <AppShell
+        activeTab="emit"
+        onSelectTab={vi.fn()}
+        companies={companies}
+        selectedCompanyId={hycaCompany.id}
+        onSelectCompany={vi.fn()}
+        onSignOut={vi.fn()}
+      >
+        <div>Contenido</div>
+      </AppShell>
+    );
+
+    const select = screen.getByLabelText("Seleccionar empresa");
+    expect(select).toHaveClass("bg-emerald-50", "border-emerald-400", "text-emerald-900");
+
+    rerender(
+      <AppShell
+        activeTab="emit"
+        onSelectTab={vi.fn()}
+        companies={companies}
+        selectedCompanyId={pieroCompany.id}
+        onSelectCompany={vi.fn()}
+        onSignOut={vi.fn()}
+      >
+        <div>Contenido</div>
+      </AppShell>
+    );
+    expect(select).toHaveClass("bg-orange-50", "border-orange-400", "text-orange-900");
+
+    rerender(
+      <AppShell
+        activeTab="emit"
+        onSelectTab={vi.fn()}
+        companies={companies}
+        selectedCompanyId={prodCompany.id}
+        onSelectCompany={vi.fn()}
+        onSignOut={vi.fn()}
+      >
+        <div>Contenido</div>
+      </AppShell>
+    );
+    expect(select).toHaveClass("bg-slate-50", "border-slate-300", "text-slate-900");
   });
 });

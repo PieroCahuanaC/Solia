@@ -118,7 +118,7 @@ describe("Selected company localStorage fallback", () => {
       expect(window.localStorage.getItem(SELECTED_COMPANY_STORAGE_KEY)).toBe(hycaCompany.id);
 
       // Direct Boleta/Factura form is rendered cleanly with ZERO Beta banner and ZERO stale-ID calls
-      expect(screen.getByRole("button", { name: "Boleta" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "BOLETA" })).toBeInTheDocument();
       expect(screen.queryByText(/MODO PRUEBA/i)).not.toBeInTheDocument();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(requestedUrls.some((url) => url.includes("comp-beta-deactivated"))).toBe(false);

@@ -108,6 +108,26 @@ export function EmitView({
     docType === "01" ||
     (docType === "03" && totals.payableTotalCents >= BOLETA_DNI_THRESHOLD_CENTS);
 
+  const isFactura = docType === "01";
+  const activeCompanyName = toUpperSpanish(company.trade_name || company.legal_name);
+  const docBannerText = isFactura
+    ? `USTED ESTÁ EMITIENDO UNA FACTURA · ${activeCompanyName}`
+    : `USTED ESTÁ EMITIENDO UNA BOLETA · ${activeCompanyName}`;
+
+  const docTheme = isFactura
+    ? {
+        banner: "border-purple-300 bg-purple-50 text-purple-900",
+        stepBadge: "bg-purple-700 text-white",
+        primaryButton: "bg-purple-700 text-white hover:bg-purple-800",
+        totalAccent: "text-purple-900",
+      }
+    : {
+        banner: "border-blue-300 bg-blue-50 text-blue-900",
+        stepBadge: "bg-blue-600 text-white",
+        primaryButton: "bg-blue-600 text-white hover:bg-blue-700",
+        totalAccent: "text-blue-900",
+      };
+
   // Auto-lookup DNI (8 digits) or RUC (11 digits) when user finishes typing
   useEffect(() => {
     if (stage !== "form") {
@@ -403,60 +423,90 @@ export function EmitView({
     );
   }
 
-  // --- DIRECT BOLETA / FACTURA EMISSION FORM ---
+  // --- DIRECT GUIDED 1-2-3 BOLETA / FACTURA EMISSION FORM ---
   return (
-    <div className="space-y-4 pb-24">
-      <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex rounded-lg border border-[#E5E5E5] bg-white p-0.5">
+    <div className="space-y-4">
+      {/* Compact top utility row + prominent 50/50 BOLETA / FACTURA buttons */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#666666]">
+            Tipo de comprobante
+          </span>
           <button
             type="button"
+            onClick={() => resetForm(docType)}
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#666666] transition-colors hover:bg-[#EAEAE5] hover:text-[#111111]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Limpiar</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            aria-pressed={!isFactura}
             onClick={() => {
               setDocType("03");
               if (customerIdType === "6" && !customerIdNumber) {
                 setCustomerIdType("1");
               }
             }}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              docType === "03" ? "bg-[#111111] text-white" : "text-[#525252]"
+            className={`min-h-[52px] rounded-xl border-2 px-4 py-3 text-base font-bold tracking-wide transition-colors ${
+              !isFactura
+                ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                : "border-[#E5E5E5] bg-white text-[#525252] hover:border-blue-300 hover:text-blue-700"
             }`}
           >
-            Boleta
+            BOLETA
           </button>
           <button
             type="button"
+            aria-pressed={isFactura}
             onClick={() => {
               setDocType("01");
               setCustomerIdType("6");
             }}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              docType === "01" ? "bg-[#111111] text-white" : "text-[#525252]"
+            className={`min-h-[52px] rounded-xl border-2 px-4 py-3 text-base font-bold tracking-wide transition-colors ${
+              isFactura
+                ? "border-purple-700 bg-purple-700 text-white shadow-sm"
+                : "border-[#E5E5E5] bg-white text-[#525252] hover:border-purple-300 hover:text-purple-700"
             }`}
           >
-            Factura
+            FACTURA
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => resetForm(docType)}
-          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#666666] transition-colors hover:bg-[#F2F2EE] hover:text-[#111111]"
+        {/* Dynamic active document & company banner */}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-xl border-2 px-4 py-3 text-center text-xs font-extrabold uppercase tracking-wide sm:text-sm ${docTheme.banner}`}
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Limpiar</span>
-        </button>
+          {docBannerText}
+        </div>
       </div>
 
-      {/* Customer Card */}
+      {/* STEP 1 — Customer Card */}
       <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#111111]">Cliente</h2>
-          {docType === "03" && (
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${docTheme.stepBadge}`}
+            >
+              1
+            </span>
+            <h2 className="text-base font-bold text-[#111111]">Cliente</h2>
+          </div>
+
+          {!isFactura && (
             <div className="inline-flex rounded-md border border-[#E5E5E5] bg-[#F7F7F5] p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setCustomerIdType("1")}
-                className={`rounded px-2 py-0.5 font-medium ${
-                  customerIdType === "1" ? "bg-white text-[#111111]" : "text-[#666666]"
+                className={`rounded px-2.5 py-0.5 font-medium ${
+                  customerIdType === "1" ? "bg-white text-[#111111] shadow-xs" : "text-[#666666]"
                 }`}
               >
                 DNI
@@ -464,8 +514,8 @@ export function EmitView({
               <button
                 type="button"
                 onClick={() => setCustomerIdType("6")}
-                className={`rounded px-2 py-0.5 font-medium ${
-                  customerIdType === "6" ? "bg-white text-[#111111]" : "text-[#666666]"
+                className={`rounded px-2.5 py-0.5 font-medium ${
+                  customerIdType === "6" ? "bg-white text-[#111111] shadow-xs" : "text-[#666666]"
                 }`}
               >
                 RUC
@@ -473,6 +523,12 @@ export function EmitView({
             </div>
           )}
         </div>
+
+        <p className="mb-3 text-xs leading-relaxed text-[#525252]">
+          {isFactura
+            ? "Obligatorio: ingresa el RUC de 11 dígitos y toca Buscar."
+            : "Opcional: ingresa el DNI y toca Buscar, o omite este paso (saldrá como CLIENTE VARIOS). Obligatorio desde S/ 700."}
+        </p>
 
         <div className="space-y-3">
           <div className="flex gap-2">
@@ -520,7 +576,7 @@ export function EmitView({
               onChange={(e) => setCustomerName(e.target.value)}
               onBlur={() => setCustomerName((prev) => prev.toUpperCase())}
               placeholder={
-                docType === "01"
+                isFactura
                   ? "Razón social"
                   : requiresCustomerId
                     ? "Nombre completo"
@@ -531,7 +587,7 @@ export function EmitView({
           </div>
 
           {lookupHint && <p className="text-xs text-[#7A4B00]">{lookupHint}</p>}
-          {docType === "03" &&
+          {!isFactura &&
             totals.payableTotalCents >= BOLETA_DNI_THRESHOLD_CENTS &&
             (!customerIdNumber.trim() || !customerName.trim()) && (
               <p className="text-xs text-[#92400E]">
@@ -541,19 +597,32 @@ export function EmitView({
         </div>
       </section>
 
-      {/* Line Items Card */}
+      {/* STEP 2 — Line Items Card */}
       <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[#111111]">Productos</h2>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${docTheme.stepBadge}`}
+            >
+              2
+            </span>
+            <h2 className="text-base font-bold text-[#111111]">Productos</h2>
+          </div>
+
           <button
             type="button"
             onClick={() => setLines((prev) => [...prev, makeLine()])}
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#111111] hover:bg-[#F2F2EE]"
+            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#111111] hover:bg-[#F2F2EE]"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Ítem</span>
           </button>
         </div>
+
+        <p className="mb-3 text-xs leading-relaxed text-[#525252]">
+          Escribe el producto o búscalo en Catálogo, e ingresa el precio.
+        </p>
 
         <div className="divide-y divide-[#E5E5E5]">
           {lines.map((line, index) => {
@@ -676,9 +745,19 @@ export function EmitView({
         )}
       </section>
 
-      {/* Checkout-style Totals Card */}
-      <section className="rounded-2xl border border-[#E5E5E5] bg-white p-4">
-        <div className="space-y-1.5 text-sm">
+      {/* STEP 3 — Confirm & Emit (Header ABOVE Totals + Primary CTA Button) */}
+      <section className="space-y-4 rounded-2xl border border-[#E5E5E5] bg-white p-4">
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden="true"
+            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-extrabold ${docTheme.stepBadge}`}
+          >
+            3
+          </span>
+          <h2 className="text-base font-bold text-[#111111]">Confirmar y emitir</h2>
+        </div>
+
+        <div className="space-y-1.5 rounded-xl bg-[#F7F7F5] p-3.5 text-sm">
           <div className="flex justify-between text-[#525252]">
             <span>Op. gravada</span>
             <span className="tabular-nums">S/ {formatCents(totals.opGravadaCents)}</span>
@@ -687,34 +766,31 @@ export function EmitView({
             <span>IGV (18%)</span>
             <span className="tabular-nums">S/ {formatCents(totals.igvCents)}</span>
           </div>
-          <div className="flex justify-between border-t border-[#E5E5E5] pt-2 text-base font-semibold text-[#111111]">
+          <div
+            className={`flex justify-between border-t border-[#E5E5E5] pt-2 text-base font-bold ${docTheme.totalAccent}`}
+          >
             <span>Total</span>
             <span className="tabular-nums">S/ {formatCents(totals.payableTotalCents)}</span>
           </div>
         </div>
+
+        {formError && (
+          <p role="alert" className="text-sm text-[#B42318]">
+            {formError}
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={handleConfirmAndEmit}
+          disabled={emitting}
+          className={`flex min-h-[52px] w-full items-center justify-center rounded-xl px-4 py-3 text-base font-bold shadow-sm transition-colors disabled:opacity-40 ${docTheme.primaryButton}`}
+        >
+          {emitting
+            ? "Emitiendo en SUNAT..."
+            : `Confirmar y emitir (${activeSeries}) · S/ ${formatCents(totals.payableTotalCents)}`}
+        </button>
       </section>
-
-      {formError && (
-        <p role="alert" className="text-sm text-[#B42318]">
-          {formError}
-        </p>
-      )}
-
-      {/* Sticky Bottom CTA */}
-      <div className="safe-pb fixed inset-x-0 bottom-14 z-10 border-t border-[#E5E5E5] bg-white px-4 pt-3 sm:bottom-0">
-        <div className="mx-auto max-w-lg">
-          <button
-            type="button"
-            onClick={handleConfirmAndEmit}
-            disabled={emitting}
-            className="flex w-full items-center justify-center rounded-xl bg-[#111111] px-4 py-3 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {emitting
-              ? "Emitiendo en SUNAT..."
-              : `Confirmar y emitir (${activeSeries}) · S/ ${formatCents(totals.payableTotalCents)}`}
-          </button>
-        </div>
-      </div>
 
       <ProductPickerModal
         isOpen={pickerLineIndex !== null}
